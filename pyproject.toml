@@ -13,7 +13,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0,<10", "pytest-cov>=6,<8", "ruff>=0.17,<0.18", "mypy>=1.19,<3"]
-langfuse = ["langfuse>=2.0"]
+# tracing.py usa cliente.trace(), que só existe na série 2 do SDK.
+langfuse = ["langfuse>=2.0,<3"]
 
 [project.scripts]
 orquestrador = "orquestrador.cli:main"

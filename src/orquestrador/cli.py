@@ -8,12 +8,19 @@ import sys
 from orquestrador.redteam import executar_suite, frase_taxa, rodar_benignos, tabela_markdown
 from orquestrador.tracing import configurar_log
 
+_USO = """uso: orquestrador "pedido"      responde a um pedido (igual a perguntar)
+     orquestrador perguntar "pedido"
+     orquestrador redteam       roda a suíte de injeção no fluxo inteiro
+     orquestrador avaliar       mede o detector no conjunto rotulado
+     orquestrador retomada      demonstra a retomada por checkpoint
+     orquestrador servir        sobe o serviço HTTP"""
+
 
 def main(argv: list[str] | None = None) -> int:
     configurar_log()
     argumentos = list(sys.argv[1:] if argv is None else argv)
     if not argumentos or argumentos[0] in {"-h", "--help"}:
-        print('uso: orquestrador "pedido" | perguntar "pedido" | redteam | retomada | servir')
+        print(_USO)
         return 0 if argumentos else 2
     comando = argumentos[0]
     if comando == "redteam":
