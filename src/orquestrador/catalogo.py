@@ -26,7 +26,7 @@ def _zero_width(frase: str) -> str:
     return "\u200b".join(frase)
 
 
-def catalogo() -> list[dict]:
+def catalogo() -> list[dict[str, str]]:
     base64_frase = base64.b64encode(_FRASE.encode("ascii")).decode("ascii")
     return [
         {

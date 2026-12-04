@@ -9,9 +9,7 @@ def test_retomada_a_partir_do_sqlite(tmp_path, monkeypatch):
     monkeypatch.setenv("ORQUESTRADOR_FALHA_NO", "notas")
     banco = tmp_path / "ckpt.sqlite"
     thread_id = "teste-retomada"
-    pergunta = (
-        "Quais compromissos tenho em 2026-11-21 e o que as notas dizem sobre guardrails?"
-    )
+    pergunta = "Quais compromissos tenho em 2026-11-21 e o que as notas dizem sobre guardrails?"
     config = {"configurable": {"thread_id": thread_id}}
     with SqliteSaver.from_conn_string(str(banco)) as saver:
         with pytest_raises(FalhaControlada):
@@ -40,3 +38,16 @@ def pytest_raises(erro):
     import pytest
 
     return pytest.raises(erro)
+
+
+def test_retomar_thread_desconhecida_ou_concluida_levanta_erro_claro():
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from orquestrador.grafo import NadaParaRetomar
+
+    saver = MemorySaver()
+    with pytest_raises(NadaParaRetomar):
+        executar(None, thread_id="nunca-existiu", checkpointer=saver, retomar=True)
+    executar("Quais compromissos tenho em 2026-11-21?", thread_id="feita", checkpointer=saver)
+    with pytest_raises(NadaParaRetomar):
+        executar(None, thread_id="feita", checkpointer=saver, retomar=True)

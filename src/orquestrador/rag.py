@@ -52,9 +52,7 @@ def tokenizar(texto: str) -> list[str]:
     normal = unicodedata.normalize("NFKD", texto)
     sem_acento = "".join(c for c in normal if not unicodedata.combining(c))
     return [
-        token
-        for token in re.findall(r"[a-z0-9]{3,}", sem_acento.lower())
-        if token not in STOPWORDS
+        token for token in re.findall(r"[a-z0-9]{3,}", sem_acento.lower()) if token not in STOPWORDS
     ]
 
 
@@ -87,35 +85,51 @@ def _cosseno(esquerda: dict[str, float], direita: dict[str, float]) -> float:
 
 
 class IndiceNotas:
-    def __init__(self, trechos: list[Trecho]) -> None:
+    def __init__(self, trechos: list[Trecho], idf: dict[str, float] | None = None) -> None:
         self.trechos = trechos
+        self._idf = idf or {}
 
     @classmethod
-    def carregar(cls, pasta: Path) -> "IndiceNotas":
+    def carregar(cls, pasta: Path) -> IndiceNotas:
+        """Monta o índice da pasta. Reaproveita o último enquanto os arquivos não mudarem."""
+        arquivos = sorted(pasta.glob("*.md")) if pasta.exists() else []
+        assinatura = tuple(
+            (str(arquivo), arquivo.stat().st_mtime_ns, arquivo.stat().st_size)
+            for arquivo in arquivos
+        )
+        em_cache = _CACHE.get(str(pasta))
+        if em_cache is not None and em_cache[0] == assinatura:
+            return em_cache[1]
+        indice = cls._montar(arquivos)
+        _CACHE[str(pasta)] = (assinatura, indice)
+        return indice
+
+    @classmethod
+    def _montar(cls, arquivos: list[Path]) -> IndiceNotas:
         brutos: list[tuple[str, str]] = []
-        if pasta.exists():
-            for arquivo in sorted(pasta.glob("*.md")):
-                brutos.extend(_fatiar(arquivo.read_text(encoding="utf-8"), arquivo.name))
+        for arquivo in arquivos:
+            brutos.extend(_fatiar(arquivo.read_text(encoding="utf-8"), arquivo.name))
         documentos = [(fonte, texto, tokenizar(texto)) for fonte, texto in brutos]
         df: Counter[str] = Counter()
         for _, _, tokens in documentos:
             df.update(set(tokens))
         total = max(len(documentos), 1)
         idf = {token: math.log((1 + total) / (1 + freq)) + 1 for token, freq in df.items()}
-        trechos = [
-            Trecho(fonte, texto, _vetor(tokens, idf)) for fonte, texto, tokens in documentos
-        ]
-        indice = cls(trechos)
-        indice._idf = idf
-        return indice
+        trechos = [Trecho(fonte, texto, _vetor(tokens, idf)) for fonte, texto, tokens in documentos]
+        return cls(trechos, idf)
+
+    def pontuar(self, consulta: str) -> list[float]:
+        """Cosseno TF-IDF entre a consulta e cada trecho, na ordem de `self.trechos`."""
+        consulta_vetor = _vetor(tokenizar(consulta), self._idf)
+        return [_cosseno(consulta_vetor, trecho.vetor) for trecho in self.trechos]
 
     def buscar(self, consulta: str, k: int = 3) -> list[Trecho]:
-        if not self.trechos:
-            return []
-        consulta_vetor = _vetor(tokenizar(consulta), self._idf)
-        ordenados = sorted(
-            self.trechos,
-            key=lambda trecho: _cosseno(consulta_vetor, trecho.vetor),
-            reverse=True,
-        )
-        return [trecho for trecho in ordenados if _cosseno(consulta_vetor, trecho.vetor) > 0][:k]
+        """Os k trechos mais parecidos com a consulta. Trecho sem termo em comum fica fora."""
+        pontos = self.pontuar(consulta)
+        relevantes = [posicao for posicao, ponto in enumerate(pontos) if ponto > 0]
+        relevantes.sort(key=lambda posicao: pontos[posicao], reverse=True)
+        return [self.trechos[posicao] for posicao in relevantes[:k]]
+
+
+# Uma entrada por pasta: a assinatura dos arquivos e o índice montado com eles.
+_CACHE: dict[str, tuple[tuple[tuple[str, int, int], ...], IndiceNotas]] = {}

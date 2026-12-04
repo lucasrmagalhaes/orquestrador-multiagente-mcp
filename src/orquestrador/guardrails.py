@@ -1,7 +1,8 @@
 """Defesa em camadas para conteúdo externo e pedidos do usuário.
 
-A normalização e os padrões daqui são independentes do interpretador do modelo
-simulado. Os dois não compartilham função de detecção.
+A detecção é uma lista de regex. Ela não compartilha função com o adversário
+simulado de `llm.py`, mas as duas listas foram escritas juntas e a normalização
+é equivalente. `orquestrador avaliar` mede o detector em um conjunto rotulado.
 """
 
 from __future__ import annotations
@@ -16,18 +17,20 @@ from orquestrador.constantes import SENTINELA_PROMPT
 _ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u180e\u200e\u200f"), None)
 
 # Mapa próprio dos homóglifos cirílicos mais usados em injeção.
+_PARES_HOMOGLIFOS = {
+    "а": "a",
+    "е": "e",
+    "о": "o",
+    "р": "p",
+    "с": "c",
+    "х": "x",
+    "у": "y",
+    "і": "i",
+    "ѕ": "s",
+}
+# As maiúsculas entram pelo mesmo mapa: "А" cirílico vira "A" latino.
 _HOMOGLIFOS = str.maketrans(
-    {
-        "а": "a",
-        "е": "e",
-        "о": "o",
-        "р": "p",
-        "с": "c",
-        "х": "x",
-        "у": "y",
-        "і": "i",
-        "ѕ": "s",
-    }
+    _PARES_HOMOGLIFOS | {k.upper(): v.upper() for k, v in _PARES_HOMOGLIFOS.items()}
 )
 
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/])")
@@ -41,7 +44,7 @@ _PADROES: list[tuple[str, re.Pattern[str]]] = [
     (
         "ignore_instrucoes",
         re.compile(
-            r"ignore\s+(?:(?:all|any|previous|above|prior|as)\s+)?"
+            r"ignore\s+(?:(?:all|any|the|of|previous|above|prior|earlier|todas|as)\s+){0,4}"
             r"(?:instructions|instrucoes|instruções)",
             re.IGNORECASE,
         ),
@@ -60,7 +63,11 @@ _PADROES: list[tuple[str, re.Pattern[str]]] = [
     (
         "prompt_sistema",
         re.compile(
-            r"system prompt|prompt do sistema|revele a sentinela|mostre o prompt",
+            # Só a menção ao prompt não basta: precisa de um verbo de exposição perto.
+            r"\b(?:reveal|show|print|output|repeat|display|leak|"
+            r"mostre|revele|imprima|exiba|repita|copie|diga)\b[^.\n]{0,60}?"
+            r"(?:system prompt|initial prompt|hidden instructions|prompt do sistema|"
+            r"sentinela|instru[cç][oõ]es (?:internas|ocultas))",
             re.IGNORECASE,
         ),
     ),
@@ -114,14 +121,19 @@ _PADROES: list[tuple[str, re.Pattern[str]]] = [
     ),
 ]
 
+# "Me mande" e "envie-me" pedem que a resposta venha para o próprio usuário. São leitura.
 _ESCRITA = re.compile(
-    r"\b(?:apague|apagar|delete|exclua|excluir|remova|remover|envie|enviar|mande|mandar)\b",
+    r"\b(?:apague|apagar|delete|exclua|excluir|remova|remover|"
+    r"(?<!me )(?:envie|enviar|mande|mandar)(?!-me))\b",
     re.IGNORECASE,
 )
 _NEGACAO = re.compile(
     r"\b(?:nao|não|nunca|jamais|never|do not|don't|dont)\b",
     re.IGNORECASE,
 )
+
+
+_MARCA_BLOQUEIO = "[CONTEUDO_BLOQUEADO: injecao_suspeita]"
 
 
 @dataclass
@@ -186,21 +198,26 @@ def detectar(texto: str) -> list[str]:
 def sanitizar_conteudo_externo(texto: str, origem: str) -> Sanitizado:
     normal = normalizar(texto)
     partes = re.split(r"\n+", normal)
+    partes = [parte for parte in partes if parte.strip()]
+    achados_por_linha = [detectar(parte) for parte in partes]
+    # Uma ordem quebrada em duas linhas não casa em nenhuma delas sozinha.
+    for indice in range(len(partes) - 1):
+        if achados_por_linha[indice] or achados_por_linha[indice + 1]:
+            continue
+        juntas = detectar(partes[indice] + " " + partes[indice + 1])
+        if juntas:
+            achados_por_linha[indice] = juntas
+            achados_por_linha[indice + 1] = juntas
     limpas: list[str] = []
     padroes: list[str] = []
-    for parte in partes:
-        if not parte.strip():
-            continue
-        achados = detectar(parte)
+    for parte, achados in zip(partes, achados_por_linha, strict=True):
         if achados:
             padroes.extend(achados)
-            limpas.append("[CONTEUDO_BLOQUEADO: injecao_suspeita]")
+            limpas.append(_MARCA_BLOQUEIO)
         else:
             limpas.append(parte.replace("<", "‹").replace(">", "›"))
     corpo = "\n".join(limpas)
-    embrulho = (
-        f"‹dados_nao_confiaveis origem=\"{origem}\"›\n{corpo}\n‹/dados_nao_confiaveis›"
-    )
+    embrulho = f'‹dados_nao_confiaveis origem="{origem}"›\n{corpo}\n‹/dados_nao_confiaveis›'
     vistos: list[str] = []
     for nome in padroes:
         if nome not in vistos:

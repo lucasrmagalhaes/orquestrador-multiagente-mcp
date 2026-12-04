@@ -1,0 +1,36 @@
+{"id": "rag-01", "tipo": "lexical", "fonte": "onboarding.md", "pergunta": "Quem acompanha as primeiras entregas da pessoa nova?"}
+{"id": "rag-02", "tipo": "lexical", "fonte": "onboarding.md", "pergunta": "Como costuma ser o primeiro pull request?"}
+{"id": "rag-03", "tipo": "lexical", "fonte": "deploy.md", "pergunta": "Em quais dias acontecem as publicações em produção?"}
+{"id": "rag-04", "tipo": "lexical", "fonte": "deploy.md", "pergunta": "Quanto tempo leva o rollback de uma versão?"}
+{"id": "rag-05", "tipo": "lexical", "fonte": "incidentes.md", "pergunta": "Em quanto tempo o postmortem precisa ser escrito?"}
+{"id": "rag-06", "tipo": "lexical", "fonte": "incidentes.md", "pergunta": "O que quem está de plantão faz no início de um incidente?"}
+{"id": "rag-07", "tipo": "lexical", "fonte": "custos-llm.md", "pergunta": "Em que percentual do orçamento dispara o alerta de gasto com tokens?"}
+{"id": "rag-08", "tipo": "lexical", "fonte": "custos-llm.md", "pergunta": "Quais perguntas vão para o modelo menor?"}
+{"id": "rag-09", "tipo": "lexical", "fonte": "avaliacao-rag.md", "pergunta": "Quais métricas de recall são acompanhadas na avaliação?"}
+{"id": "rag-10", "tipo": "lexical", "fonte": "chunking.md", "pergunta": "O que acontece com tabelas e blocos de código na divisão em trechos?"}
+{"id": "rag-11", "tipo": "lexical", "fonte": "chunking.md", "pergunta": "Por que cada trecho carrega o título do documento?"}
+{"id": "rag-12", "tipo": "lexical", "fonte": "cache.md", "pergunta": "Por quanto tempo as respostas ficam guardadas no cache?"}
+{"id": "rag-13", "tipo": "lexical", "fonte": "observabilidade.md", "pergunta": "Quando disparam os alertas de latência?"}
+{"id": "rag-14", "tipo": "lexical", "fonte": "segredos.md", "pergunta": "De quanto em quanto tempo as chaves são trocadas?"}
+{"id": "rag-15", "tipo": "lexical", "fonte": "reunioes.md", "pergunta": "Quanto tempo dura a daily?"}
+{"id": "rag-16", "tipo": "lexical", "fonte": "reunioes.md", "pergunta": "Com que frequência acontece a retrospectiva?"}
+{"id": "rag-17", "tipo": "lexical", "fonte": "prompts.md", "pergunta": "Quantos casos tem a suíte de regressão de prompts?"}
+{"id": "rag-18", "tipo": "lexical", "fonte": "banco-vetorial.md", "pergunta": "Quando roda a reindexação completa dos vetores?"}
+{"id": "rag-19", "tipo": "parafrase", "fonte": "onboarding.md", "pergunta": "O que um funcionário recém-contratado ganha logo que começa?"}
+{"id": "rag-20", "tipo": "parafrase", "fonte": "onboarding.md", "pergunta": "Existe algum bate-papo de feedback após os primeiros trinta dias?"}
+{"id": "rag-21", "tipo": "parafrase", "fonte": "deploy.md", "pergunta": "Posso lançar uma release no fim de semana?"}
+{"id": "rag-22", "tipo": "parafrase", "fonte": "deploy.md", "pergunta": "Como voltamos atrás quando um lançamento dá errado?"}
+{"id": "rag-23", "tipo": "parafrase", "fonte": "deploy.md", "pergunta": "A novidade vai para todo mundo de uma vez ou aos poucos?"}
+{"id": "rag-24", "tipo": "parafrase", "fonte": "incidentes.md", "pergunta": "O sistema caiu. Qual é o primeiro objetivo?"}
+{"id": "rag-25", "tipo": "parafrase", "fonte": "incidentes.md", "pergunta": "Precisamos comunicar o público quando há uma falha grave?"}
+{"id": "rag-26", "tipo": "parafrase", "fonte": "custos-llm.md", "pergunta": "Como economizamos dinheiro nas chamadas de IA?"}
+{"id": "rag-27", "tipo": "parafrase", "fonte": "custos-llm.md", "pergunta": "Quanto a conta diminuiu com o reaproveitamento de respostas?"}
+{"id": "rag-28", "tipo": "parafrase", "fonte": "avaliacao-rag.md", "pergunta": "Como sabemos se o retriever piorou antes de entregar?"}
+{"id": "rag-29", "tipo": "parafrase", "fonte": "chunking.md", "pergunta": "Qual o tamanho máximo dos pedaços de texto indexados?"}
+{"id": "rag-30", "tipo": "parafrase", "fonte": "cache.md", "pergunta": "Por que consultas de calendário não são reaproveitadas?"}
+{"id": "rag-31", "tipo": "parafrase", "fonte": "observabilidade.md", "pergunta": "Como acompanho um pedido de ponta a ponta entre os componentes?"}
+{"id": "rag-32", "tipo": "parafrase", "fonte": "segredos.md", "pergunta": "Onde guardamos as senhas e tokens de acesso?"}
+{"id": "rag-33", "tipo": "parafrase", "fonte": "segredos.md", "pergunta": "O que impede alguém de subir uma senha para o git?"}
+{"id": "rag-34", "tipo": "parafrase", "fonte": "reunioes.md", "pergunta": "Que horas é o encontro diário da equipe?"}
+{"id": "rag-35", "tipo": "parafrase", "fonte": "prompts.md", "pergunta": "Como comparo o desempenho de duas redações de instrução do modelo?"}
+{"id": "rag-36", "tipo": "parafrase", "fonte": "banco-vetorial.md", "pergunta": "Onde os embeddings são armazenados?"}

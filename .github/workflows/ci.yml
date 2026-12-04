@@ -1,21 +1,48 @@
-name: testes
+name: ci
 
 on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  pytest:
+  verificar:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    env:
+      LLM_PROVIDER: mock
+      ORQUESTRADOR_MCP: processo
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Instalar o projeto
-        run: pip install -e ".[dev]"
-      - name: Rodar a suíte
-        run: pytest -q
-        env:
-          LLM_PROVIDER: mock
-          ORQUESTRADOR_MCP: processo
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Instalar as versões travadas
+        run: |
+          pip install -r requirements-dev.txt
+          pip install --no-deps -e .
+      - name: Lint
+        run: ruff check .
+      - name: Formato
+        run: ruff format --check .
+      - name: Tipos
+        run: mypy
+      - name: Testes com cobertura
+        run: pytest -q --cov
+      - name: Suíte de injeção e avaliações do detector e do recuperador
+        run: |
+          python -m orquestrador redteam | sed -n '1,30p'
+          python -m orquestrador avaliar
+          python -m orquestrador avaliar-rag

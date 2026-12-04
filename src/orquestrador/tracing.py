@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 logger = logging.getLogger("orquestrador")
@@ -45,7 +45,7 @@ def _cliente_langfuse() -> Any:
     try:
         _langfuse = Langfuse()
         _langfuse_estado = "ativo"
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         _langfuse_estado = "falhou"
         logger.info(
             json.dumps(
@@ -60,7 +60,7 @@ def _cliente_langfuse() -> Any:
 def emitir(etapa: str, **detalhe: Any) -> dict[str, Any]:
     configurar_log()
     evento: dict[str, Any] = {
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "ts": datetime.now(UTC).isoformat(),
         "etapa": etapa,
     }
     evento.update(detalhe)
