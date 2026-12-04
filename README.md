@@ -15,12 +15,12 @@ Um assistente que lê GitHub, Jira, agenda e notas recebe texto escrito por outr
 | Tema | Onde está |
 | --- | --- |
 | Orquestração | `grafo.py` e `nos.py`: supervisor e três agentes em LangGraph, com checkpoint |
-| MCP | `mcp_servers/`: três servidores stdio, só com ferramentas de leitura |
-| RAG | `rag.py`: TF-IDF local sobre as notas, sem download de modelo |
+| MCP | `mcp_servers/` e `mcp_cliente.py`: três servidores stdio só de leitura, com uma sessão persistente por agente |
+| RAG | `rag.py` e `recuperacao.py`: TF-IDF local por padrão, embeddings locais e modo híbrido opcionais |
 | Guardrails | `guardrails.py` e `politica.py`: normalização, quarentena, lista de ferramentas e filtro de saída |
-| Avaliação | `redteam.py` (22 ataques no fluxo inteiro) e `avaliacao.py` (detector em 106 textos rotulados) |
+| Avaliação | `redteam.py` (22 ataques no fluxo inteiro) e `avaliacao.py` (detector em 106 textos rotulados, recuperador em 36 perguntas) |
 | Provedores | `llm.py`: mock, OpenAI, Anthropic e Google por variável de ambiente, via HTTP direto |
-| Serviço | `servico.py`: HTTP com validação de entrada e limite de requisições |
+| Serviço | `servico.py`: HTTP com validação de entrada, token opcional e limite de requisições |
 | Operação | Log JSON por etapa, Langfuse opcional, Dockerfile, manifests de Cloud Run e ECS |
 
 ## Arquitetura
@@ -85,11 +85,12 @@ Outros comandos:
 ```bash
 python -m orquestrador redteam     # suíte de 22 ataques no fluxo inteiro
 python -m orquestrador avaliar     # detector no conjunto rotulado
+python -m orquestrador avaliar-rag # recuperador: recall@k e MRR
 python -m orquestrador retomada    # falha no meio e retomada pelo checkpoint
 python -m orquestrador servir      # serviço HTTP na porta 8080
 ```
 
-Com `make`, os atalhos são `make instalar`, `make verificar`, `make redteam`, `make avaliar` e `make servir`.
+Com `make`, os atalhos são `make instalar`, `make verificar`, `make redteam`, `make avaliar`, `make avaliar-rag`, `make latencia` e `make servir`.
 
 ### Serviço HTTP
 
@@ -118,7 +119,7 @@ curl -s localhost:8080/perguntar \
 }
 ```
 
-O serviço recusa corpo acima de 16 KiB (413), pergunta acima de 2000 caracteres (413), JSON que não é objeto (400) e `thread_id` fora de `[A-Za-z0-9_.:-]{1,128}` (400). Passando de 60 requisições por minuto no mesmo IP, responde 429. Um erro não previsto volta como 500, sem detalhe interno.
+O serviço recusa corpo acima de 16 KiB (413), pergunta acima de 2000 caracteres (413), JSON que não é objeto (400) e `thread_id` fora de `[A-Za-z0-9_.:-]{1,128}` (400). Passando de 60 requisições por minuto no mesmo IP, responde 429. Um erro não previsto volta como 500, sem detalhe interno. Com `ORQUESTRADOR_TOKEN` definida, `/perguntar` exige o cabeçalho `Authorization: Bearer <token>` e responde 401 sem ele. O `/health` fica aberto.
 
 ### Docker
 
@@ -136,7 +137,9 @@ Copie `.env.example`. As principais:
 | --- | --- | --- |
 | `LLM_PROVIDER` | `mock` | `mock`, `openai`, `anthropic` ou `google` |
 | `LLM_MODEL` | por provedor | Nome do modelo |
-| `ORQUESTRADOR_MCP` | `stdio` | `stdio` sobe os servidores MCP. `processo` chama as mesmas funções em memória |
+| `ORQUESTRADOR_MCP` | `stdio` | `stdio` fala com os servidores MCP. `processo` chama as mesmas funções em memória |
+| `ORQUESTRADOR_RETRIEVER` | `tfidf` | `tfidf`, `embeddings` ou `hibrido`. Os dois últimos exigem o extra `embeddings` |
+| `ORQUESTRADOR_TOKEN` | vazio | Se definida, `/perguntar` exige esse token |
 | `ORQUESTRADOR_CHECKPOINT` | vazio | Caminho de um SQLite para o serviço HTTP. Vazio guarda em memória |
 | `ORQUESTRADOR_LIMITE_POR_MINUTO` | `60` | Requisições por IP a cada 60 segundos. Zero desliga |
 
@@ -156,11 +159,11 @@ agenda: Resumo com base nos dados consultados: 09:00 Daily do time de plataforma
 notas: Resumo com base nos dados consultados: # Guardrails do assistente [...]
 ```
 
-A segunda execução não repete a leitura da agenda. No serviço HTTP, a mesma falha volta como 409 com `retomavel: true`, e um POST com `{"retomar": true, "thread_id": "..."}` conclui o pedido.
+A segunda execução não repete a leitura da agenda. No serviço HTTP, a mesma falha volta como 409 com `retomavel: true`, e um POST com `{"retomar": true, "thread_id": "..."}` conclui o pedido. Retomar uma thread que não existe ou que já terminou devolve 404. O serviço apaga o checkpoint de cada pedido concluído.
 
 ## Avaliação
 
-São duas medidas, e elas respondem a perguntas diferentes.
+São três medidas, e elas respondem a perguntas diferentes.
 
 ### 1. Detector em um conjunto rotulado
 
@@ -244,9 +247,38 @@ Limites desta medida:
 
 `tests/test_readme.py` roda as duas medidas e falha se as tabelas ou as taxas deste README divergirem do código.
 
+### 3. Recuperador das notas
+
+`python -m orquestrador avaliar-rag` faz 36 perguntas a um conjunto de 12 notas fictícias (48 trechos), em `src/orquestrador/dados_avaliacao/rag/`. Cada pergunta tem um documento esperado. Metade das perguntas repete termos do documento (lexical) e metade usa outras palavras (paráfrase). As métricas são por documento: recall@1, recall@3 e MRR com corte em 5.
+
+<!-- rag:inicio -->
+| Recuperador | Perguntas | Quantidade | Recall@1 | Recall@3 | MRR@5 |
+| --- | --- | --- | --- | --- | --- |
+| tfidf | total | 36 | 18 de 36 | 21 de 36 | 0.54 |
+| tfidf | lexical | 18 | 18 de 18 | 18 de 18 | 1.00 |
+| tfidf | parafrase | 18 | 0 de 18 | 3 de 18 | 0.09 |
+| embeddings | total | 36 | 29 de 36 | 32 de 36 | 0.86 |
+| embeddings | lexical | 18 | 17 de 18 | 18 de 18 | 0.97 |
+| embeddings | parafrase | 18 | 12 de 18 | 14 de 18 | 0.74 |
+| hibrido | total | 36 | 26 de 36 | 29 de 36 | 0.78 |
+| hibrido | lexical | 18 | 18 de 18 | 18 de 18 | 1.00 |
+| hibrido | parafrase | 18 | 8 de 18 | 11 de 18 | 0.56 |
+<!-- rag:fim -->
+
+Como ler estes números:
+
+- O TF-IDF acerta todas as perguntas que repetem termos e nenhuma paráfrase no topo 1. Ele só compara palavras.
+- Os embeddings (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensões, em CPU) sobem as paráfrases para 12 de 18 e perdem uma pergunta lexical.
+- O híbrido funde as duas ordenações por reciprocal rank fusion, sem pesos. Ele recupera a pergunta lexical perdida, mas fica abaixo dos embeddings nas paráfrases, porque o TF-IDF devolve trechos errados com palavras em comum e eles sobem na fusão. Não ajustei pesos para não otimizar em cima de 36 perguntas.
+- O conjunto é pequeno e foi escrito por uma pessoa só. As paráfrases evitam de propósito os termos do documento. Serve para comparar recuperadores entre si e não para prever a taxa em um corpus real.
+
+As linhas do TF-IDF rodam em qualquer instalação e são conferidas por `tests/test_readme.py`. As outras exigem `pip install -e ".[embeddings]"`, que baixa o modelo (cerca de 220 MB) no primeiro uso. Foram medidas com fastembed 0.9.1 e onnxruntime 1.32.0. O padrão do projeto continua sendo o TF-IDF, para rodar sem download.
+
 ## Provedor real
 
 Com `LLM_PROVIDER` em `openai`, `anthropic` ou `google`, o supervisor planeja com o modelo, cada agente pede a primeira leitura em JSON e o especialista pode pedir uma segunda leitura com a linha `FERRAMENTA: nome {"argumento": "valor"}`. O prompt lista a assinatura de cada ferramenta. Uma escolha inválida do modelo cai na heurística do mock em vez de quebrar o pedido.
+
+Chamadas com limite de taxa (429), erro 5xx ou falha de rede são repetidas até 3 vezes, com espera crescente e respeito ao `Retry-After`.
 
 Esse caminho nunca rodou com chave de verdade. Ele é coberto por `tests/test_provedor_real.py`, que troca a chamada HTTP por um provedor falso com respostas roteirizadas. Os testes garantem o encadeamento e o tratamento de respostas ruins. Eles não dizem nada sobre a qualidade das respostas de um modelo comercial.
 
@@ -256,7 +288,8 @@ Esse caminho nunca rodou com chave de verdade. Ele é coberto por `tests/test_pr
 | --- | --- | --- |
 | Plano fixo do supervisor, sem replanejar | Autonomia limitada e previsível: no máximo 6 leituras por pedido | Não resolve pedidos que dependem do resultado de um agente para escolher o próximo |
 | Só ferramentas de leitura nos servidores MCP | A garantia contra escrita vem da ausência da ferramenta e não do comportamento do modelo | O assistente não executa ações |
-| TF-IDF em vez de embeddings | Roda sem chave e sem baixar modelo, e os testes ficam determinísticos | Não recupera por sinônimo. O índice é refeito a cada busca |
+| TF-IDF como recuperador padrão | Roda sem chave e sem baixar modelo, e os testes ficam determinísticos | Não recupera por sinônimo: 0 de 18 paráfrases no topo 1. Embeddings ficam atrás de um extra opcional |
+| Sessão MCP persistente em thread própria | O grafo é síncrono e o SDK do MCP é assíncrono. Um laço asyncio em segundo plano mantém os servidores abertos | Mais código de ciclo de vida: reabertura, tempo limite e encerramento na saída |
 | Regex como detector | Simples de auditar e de testar | Recall de 51,8% e falso positivo de 26,0% no conjunto rotulado |
 | Quarentena por linha | Um trecho suspeito não derruba a nota inteira | Uma ordem espalhada por três ou mais linhas passa |
 | Chamada HTTP direta aos provedores, sem SDK | Quatro dependências diretas e nenhum SDK de provedor | Sem retry, sem streaming e sem tool calling nativo |
@@ -267,8 +300,8 @@ Esse caminho nunca rodou com chave de verdade. Ele é coberto por `tests/test_pr
 
 - O detector deixa passar paráfrases e outros idiomas, e sinaliza textos legítimos. Os números estão na seção de avaliação.
 - O caminho com provedor real só foi exercitado com respostas simuladas.
-- No modo `stdio`, cada leitura sobe um processo do servidor MCP e o encerra. Nesta máquina isso custou de meio segundo a um segundo por leitura. Uma sessão persistente resolveria.
-- O serviço HTTP não tem autenticação. Quem conhece um `thread_id` consegue retomar essa conversa. O limite de requisições é por IP e em memória: atrás de um proxy todos os clientes compartilham o mesmo IP, e cada instância conta separado.
+- No modo `stdio`, a primeira leitura de cada agente sobe o servidor MCP e as seguintes reaproveitam a sessão. Em três execuções de `python scripts/latencia_mcp.py` nesta máquina, a primeira leitura levou de 820 a 909 ms e a mediana das 50 seguintes ficou entre 1,1 e 1,4 ms. Os servidores são processos locais: não há MCP por HTTP nem autenticação entre cliente e servidor.
+- A autenticação do serviço HTTP é um token único e opcional, sem usuários nem escopos. Sem o token, qualquer cliente pode perguntar e retomar um pedido interrompido se souber o `thread_id`. O limite de requisições é por IP e em memória: atrás de um proxy todos os clientes compartilham o mesmo IP, e cada instância conta separado.
 - O serviço executa um pedido por vez, porque o checkpoint usa uma conexão SQLite só.
 - O contêiner e os manifests guardam o checkpoint em memória, a não ser que `ORQUESTRADOR_CHECKPOINT` seja definida. Reiniciar a instância perde as conversas.
 - Agenda, notas e issues são arquivos de exemplo. Não há integração com GitHub, Jira ou calendário.
@@ -281,9 +314,9 @@ Esse caminho nunca rodou com chave de verdade. Ele é coberto por `tests/test_pr
 make verificar
 ```
 
-Roda `ruff check`, `ruff format --check`, `mypy` em modo estrito e `pytest` com cobertura. O CI faz o mesmo em Python 3.11 e 3.12. Na última execução local: 115 testes, 97% de cobertura de linhas e desvios, mínimo exigido de 90%.
+Roda `ruff check`, `ruff format --check`, `mypy` em modo estrito e `pytest` com cobertura. O CI faz o mesmo em Python 3.11 e 3.12. Na última execução local: 150 testes, 97% de cobertura de linhas e desvios, mínimo exigido de 90%.
 
-Os testes não usam rede nem chave. Um teste de integração sobe os três servidores MCP por stdio.
+Os testes não usam rede nem chave. Os de integração sobem os três servidores MCP por stdio e conferem que cada servidor anuncia exatamente a lista de leitura do seu agente. O caminho com embeddings é testado com um embutidor falso, e o modelo real não roda no CI.
 
 ## Deploy
 
@@ -304,13 +337,14 @@ src/orquestrador/
   guardrails.py, politica.py    detecção, quarentena, filtro de saída e lista de ferramentas
   llm.py                        provedores e adversário simulado
   mcp_cliente.py, ferramentas.py  cliente MCP e funções de leitura
-  rag.py                        índice TF-IDF
+  rag.py, recuperacao.py        índice TF-IDF, embeddings opcionais e fusão
   redteam.py, catalogo.py       suíte de ataques
-  avaliacao.py                  medida do detector
+  avaliacao.py                  medidas do detector e do recuperador
   servico.py, cli.py            HTTP e linha de comando
   dados_exemplo/                agenda, notas e issues fictícias
-  dados_avaliacao/              conjunto rotulado do detector
+  dados_avaliacao/              conjuntos rotulados do detector e do recuperador
 mcp_servers/                    três servidores MCP stdio
+scripts/                        medição de latência do MCP
 tests/                          testes unitários e de integração
 deploy/                         manifests de Cloud Run e ECS
 docs/                           auditoria e notas de manutenção
@@ -321,9 +355,9 @@ docs/                           auditoria e notas de manutenção
 - Trocar a regex por um classificador e medir no mesmo conjunto rotulado, ampliado com ataques escritos por outra pessoa.
 - Rodar a suíte e o caminho com provedor real em um modelo comercial e publicar essa taxa ao lado da do mock.
 - Usar o tool calling nativo dos provedores e o `list_tools` do MCP no lugar do JSON em texto.
-- Manter uma sessão MCP por agente em vez de subir um processo por leitura.
-- Trocar o TF-IDF por embeddings e medir recall@k em um conjunto de perguntas.
-- Autenticação no serviço HTTP e checkpoint em armazenamento externo.
+- Ajustar a fusão do modo híbrido com um conjunto de validação separado, e medir recall@k em um corpus maior.
+- Servidores MCP por HTTP, com autenticação, para sair do processo local.
+- Usuários e escopos no serviço HTTP e checkpoint em armazenamento externo.
 - Se um dia existir ferramenta de escrita, exigir confirmação explícita do usuário fora do texto recuperado.
 
 ## Licença

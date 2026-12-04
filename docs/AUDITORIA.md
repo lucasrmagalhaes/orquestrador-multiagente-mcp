@@ -117,5 +117,34 @@ Por achado:
 - **Construir a imagem Docker.** Não havia Docker na máquina. O `Dockerfile` e o `docker-compose.yml` foram revisados à mão. Os comandos de instalação que o Dockerfile usa foram executados em um venv limpo.
 - **Executar o Makefile.** Não havia `make` na máquina. Cada comando dos alvos foi executado direto no terminal.
 - **Trocar a regex por um classificador.** É a mudança que mais melhoraria o detector. Ficou como próximo passo, com o conjunto rotulado servindo de régua.
-- **Sessão MCP persistente, autenticação no serviço e checkpoint externo.** Estão em Limitações e em Próximos passos no README.
+- **Checkpoint em armazenamento externo.** Está em Limitações e em Próximos passos no README.
 - **Os 13 falsos positivos e os 27 falsos negativos restantes do detector.** Não foram ajustados um a um, para não transformar o conjunto de avaliação em lista de exceções.
+
+## Segunda rodada
+
+Revisão do que a primeira rodada deixou, feita no mesmo dia. Os números da tabela acima são do fim da primeira rodada. Os desta seção são do fim da segunda.
+
+### Defeitos encontrados na revisão
+
+- **Retomar uma thread desconhecida ou já concluída** levantava `EmptyInputError` do LangGraph e saía como 500. Agora é `NadaParaRetomar` e 404.
+- **O checkpoint em memória do serviço crescia sem limite**, um registro por pedido, e permitia reler a resposta de um pedido concluído com o `thread_id`. O serviço passou a apagar o checkpoint de cada pedido concluído.
+- **Os servidores MCP herdavam todo o ambiente do orquestrador**, com as chaves de LLM e de tracing. Agora recebem uma lista curta de variáveis.
+- **Um erro dentro de uma ferramenta no modo `processo`** derrubava o pedido. No modo `stdio` o mesmo erro já virava bloqueio. Os dois modos agora se comportam igual.
+- **O índice TF-IDF era refeito a cada busca.** Agora é reaproveitado enquanto os arquivos não mudam.
+
+### O que foi acrescentado
+
+1. **Sessão MCP persistente por agente**, com descoberta por `list_tools`, reabertura quando o servidor cai ou o diretório de dados muda, tempo limite e encerramento na saída. Um teste de contrato confere que cada servidor anuncia exatamente a lista de leitura do seu agente. Medido com `python scripts/latencia_mcp.py`, em três execuções: primeira leitura de 820 a 909 ms, mediana das 50 seguintes entre 1,1 e 1,4 ms. Antes, toda leitura pagava o custo da primeira.
+2. **Avaliação do recuperador**: 12 notas fictícias, 36 perguntas, recall@1, recall@3 e MRR@5, com o comando `orquestrador avaliar-rag`.
+3. **Recuperadores `embeddings` e `hibrido`**, opcionais, com um modelo local em CPU. Resultado no topo 1: TF-IDF 18 de 36, embeddings 29 de 36, híbrido 26 de 36. O híbrido por fusão simples ficou abaixo dos embeddings e não foi ajustado. O padrão continua sendo o TF-IDF.
+4. **Token opcional no serviço HTTP** (`ORQUESTRADOR_TOKEN`).
+5. **Nova tentativa nas chamadas aos provedores** em 429, 5xx e falha de rede, com espera crescente.
+6. **Dependabot** para pip e GitHub Actions.
+
+### Ressalvas desta rodada
+
+- As linhas de embeddings e do híbrido no README foram medidas em um venv separado, com fastembed 0.9.1. O CI não instala esse extra e confere só as linhas do TF-IDF. Para conferir a tabela inteira: `pip install -e ".[embeddings]"` e `ORQUESTRADOR_TESTAR_EMBEDDINGS=1 pytest tests/test_readme.py`.
+- O conjunto do recuperador foi escrito por uma pessoa só, e as paráfrases evitam de propósito os termos dos documentos.
+- A máquina desta rodada estava sobrecarregada por outros processos (load average acima de 100). A suíte leva de 5 a 20 segundos quando a máquina está livre e levou vários minutos nos picos. Os tempos limite dos testes de rede local foram alargados por causa disso. Em duas execuções durante um pico, um teste de integração por stdio (`test_servidor_anuncia_exatamente_a_lista_de_leitura_do_agente[notas]`) falhou. Não consegui reproduzir a falha com o teste isolado, nem em outras execuções completas, nem com carga artificial de CPU. Atribuo ao tempo de subida do processo sob disputa de disco, mas não confirmei a causa.
+- Não criei o `.pre-commit-config.yaml`: a política de permissões do ambiente bloqueou a escrita desse arquivo. O `CONTRIBUTING.md` continua apontando para `make verificar`.
+

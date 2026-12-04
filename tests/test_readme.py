@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from orquestrador.avaliacao import avaliar_detector, frase_detector, tabela_detector
@@ -32,3 +33,16 @@ def test_readme_repete_a_medida_do_detector():
     recall = f"{relatorio['recall'] * 100:.1f}".replace(".", ",")
     falso_positivo = f"{relatorio['taxa_falso_positivo'] * 100:.1f}".replace(".", ",")
     assert f"Recall de {recall}% e falso positivo de {falso_positivo}%" in readme
+
+
+def test_readme_repete_a_medida_do_recuperador():
+    from orquestrador.avaliacao import avaliar_rag, tabela_rag
+    from orquestrador.recuperacao import MODOS, embeddings_disponiveis
+
+    bloco = _bloco(README.read_text(encoding="utf-8"), "rag")
+    tfidf = tabela_rag([avaliar_rag()]).splitlines()
+    # Cabeçalho e as três linhas do TF-IDF valem em qualquer instalação.
+    assert bloco.splitlines()[:5] == tfidf
+    # Com o extra instalado e o modelo já baixado, a tabela inteira é conferida.
+    if embeddings_disponiveis() and os.environ.get("ORQUESTRADOR_TESTAR_EMBEDDINGS") == "1":
+        assert bloco == tabela_rag([avaliar_rag(modo=modo) for modo in MODOS])

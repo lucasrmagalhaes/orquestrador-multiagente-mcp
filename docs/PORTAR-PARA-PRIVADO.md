@@ -26,6 +26,14 @@ Lista das mudanças desta rodada que valem no repositório original. Está em or
 11. A estrutura do README: duas medidas separadas, tabela de decisões com custo, e limitações em uma seção só. Os números precisam ser medidos de novo no privado. `tests/test_readme.py` confere isso.
 12. `LICENSE` e `CONTRIBUTING.md`, se o privado for aberto um dia.
 
+## Segunda rodada
+
+13. **Sessão MCP persistente** (`feat: sessão MCP persistente por agente...`). Arquivo: `mcp_cliente.py`. É a mudança com mais efeito em latência. Atenção ao ambiente mínimo repassado aos servidores: se um servidor do privado precisa de token (GitHub, Jira), acrescente a variável dele em `_AMBIENTE_REPASSADO`, e só a dele.
+14. **Retomada e checkpoint no serviço** (`feat: token opcional no serviço e retomada sem pendência devolve 404`). Arquivos: `grafo.py` e `servico.py`. O serviço agora apaga o checkpoint do pedido concluído. Se o privado usa o checkpoint como histórico de conversa, não porte essa parte.
+15. **Avaliação do recuperador e modos `embeddings` e `hibrido`** (`feat: avaliação do recuperador...`). Arquivos: `recuperacao.py`, `rag.py`, `avaliacao.py`, `dados_avaliacao/rag/`. No privado, o ganho de verdade vem de montar o conjunto de perguntas com as notas reais.
+16. **Nova tentativa nos provedores**, em `_post_json` de `llm.py`.
+17. `.github/dependabot.yml`.
+
 ## Cuidados ao portar
 
 - A formatação do ruff mexeu em quase todos os arquivos (`chore: configura ruff e mypy e aplica formatação`). Aplique `ruff format` no privado antes de portar o resto, para os diffs seguintes ficarem pequenos.
