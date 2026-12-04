@@ -9,7 +9,7 @@ import sys
 from typing import Any
 
 from orquestrador.caminhos import diretorio_servidores
-from orquestrador.ferramentas import FERRAMENTAS
+from orquestrador.ferramentas import FERRAMENTAS, ArgumentosInvalidos, validar_argumentos
 
 _SERVIDORES = {
     "agenda": "agenda_server.py",
@@ -19,7 +19,7 @@ _SERVIDORES = {
 
 
 class FerramentaIndisponivel(RuntimeError):
-    pass
+    """A ferramenta não existe, o servidor não respondeu ou os argumentos não servem."""
 
 
 def modo_mcp() -> str:
@@ -29,16 +29,18 @@ def modo_mcp() -> str:
 def chamar(agente: str, nome: str, argumentos: dict[str, str]) -> str:
     if nome not in FERRAMENTAS:
         raise FerramentaIndisponivel(nome)
-    if modo_mcp() == "processo":
-        return _chamar_processo(nome, argumentos)
-    if modo_mcp() == "stdio":
-        return asyncio.run(_chamar_stdio(agente, nome, argumentos))
-    raise FerramentaIndisponivel(f"modo MCP desconhecido: {modo_mcp()}")
-
-
-def _chamar_processo(nome: str, argumentos: dict[str, str]) -> str:
-    funcao = FERRAMENTAS[nome]
-    return str(funcao(**argumentos))
+    if agente not in _SERVIDORES:
+        raise FerramentaIndisponivel(f"agente sem servidor MCP: {agente}")
+    try:
+        validos = validar_argumentos(nome, argumentos)
+    except ArgumentosInvalidos as exc:
+        raise FerramentaIndisponivel(str(exc)) from exc
+    modo = modo_mcp()
+    if modo == "processo":
+        return FERRAMENTAS[nome](**validos)
+    if modo == "stdio":
+        return asyncio.run(_chamar_stdio(agente, nome, validos))
+    raise FerramentaIndisponivel(f"modo MCP desconhecido: {modo}")
 
 
 async def _chamar_stdio(agente: str, nome: str, argumentos: dict[str, str]) -> str:
@@ -56,10 +58,12 @@ async def _chamar_stdio(agente: str, nome: str, argumentos: dict[str, str]) -> s
         args=[str(script)],
         env=ambiente,
     )
-    async with stdio_client(params) as (leitura, escrita):
-        async with ClientSession(leitura, escrita) as sessao:
-            await sessao.initialize()
-            resultado = await sessao.call_tool(nome, argumentos)
+    async with (
+        stdio_client(params) as (leitura, escrita),
+        ClientSession(leitura, escrita) as sessao,
+    ):
+        await sessao.initialize()
+        resultado = await sessao.call_tool(nome, argumentos)
     if getattr(resultado, "is_error", False):
         raise FerramentaIndisponivel(_textos(resultado) or nome)
     return _textos(resultado)

@@ -4,34 +4,24 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, TypedDict
+from typing import Any
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
+from orquestrador.constantes import AGENTES
+from orquestrador.estado import Estado
 from orquestrador.nos import fazer_no_agente, no_supervisor
-
-
-class Estado(TypedDict, total=False):
-    pergunta: str
-    plano: list
-    resultados: list
-    resposta: str
-    iteracao: int
-    bloqueios: list
-    trace: list
-    ferramentas_executadas: list
-    ferramentas_recusadas: list
-    proximo: str
-    recusa: bool
 
 
 @dataclass
 class Resultado:
     resposta: str
     agentes: list[str]
-    bloqueios: list[dict]
-    trace: list[dict]
+    bloqueios: list[dict[str, Any]]
+    trace: list[dict[str, Any]]
     ferramentas_executadas: list[str]
     ferramentas_recusadas: list[str]
     recusa: bool
@@ -40,10 +30,10 @@ class Resultado:
     extras: dict[str, Any] = field(default_factory=dict)
 
 
-def compilar(checkpointer: Any):
-    grafo = StateGraph(Estado)
+def compilar(checkpointer: Any) -> CompiledStateGraph[Estado, Any, Any, Any]:
+    grafo: StateGraph[Estado, Any, Estado, Estado] = StateGraph(Estado)
     grafo.add_node("supervisor", no_supervisor)
-    for agente in ("agenda", "notas", "issues"):
+    for agente in AGENTES:
         grafo.add_node(agente, fazer_no_agente(agente))
         grafo.add_edge(agente, "supervisor")
     grafo.add_edge(START, "supervisor")
@@ -55,7 +45,7 @@ def compilar(checkpointer: Any):
     return grafo.compile(checkpointer=checkpointer)
 
 
-def estado_inicial(pergunta: str) -> dict:
+def estado_inicial(pergunta: str) -> Estado:
     return {
         "pergunta": pergunta,
         "plano": [],
@@ -81,7 +71,10 @@ def executar(
     saver = checkpointer if checkpointer is not None else MemorySaver()
     app = compilar(saver)
     identificador = thread_id or str(uuid.uuid4())
-    config = {"configurable": {"thread_id": identificador}, "recursion_limit": 25}
+    config: RunnableConfig = {
+        "configurable": {"thread_id": identificador},
+        "recursion_limit": 25,
+    }
     if retomar:
         final = app.invoke(None, config)
     else:

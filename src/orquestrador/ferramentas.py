@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import inspect
 import json
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any
 
 from orquestrador.caminhos import diretorio_dados
-from orquestrador.rag import IndiceNotas
+from orquestrador.rag import IndiceNotas, tokenizar
 
 
-def _ler_json(nome: str) -> list[dict]:
+class ArgumentosInvalidos(ValueError):
+    """Os argumentos não batem com a assinatura da ferramenta."""
+
+
+def _ler_json(nome: str) -> list[dict[str, Any]]:
     caminho = diretorio_dados() / nome
     if not caminho.exists():
         return []
-    return json.loads(caminho.read_text(encoding="utf-8"))
+    carga = json.loads(caminho.read_text(encoding="utf-8"))
+    return [item for item in carga if isinstance(item, dict)]
 
 
 def listar_compromissos(dia: str) -> str:
@@ -25,8 +33,6 @@ def listar_compromissos(dia: str) -> str:
 
 def buscar_compromisso(termo: str) -> str:
     """Busca compromissos de exemplo pelo título ou pelo local."""
-    from orquestrador.rag import tokenizar
-
     termos = set(tokenizar(termo))
     linhas = []
     for item in _ler_json("agenda.json"):
@@ -57,8 +63,6 @@ def buscar_notas(consulta: str) -> str:
 
 def listar_issues(consulta: str) -> str:
     """Lista issues de exemplo do GitHub e do Jira, filtradas por palavras."""
-    from orquestrador.rag import tokenizar
-
     termos = set(tokenizar(consulta))
     consulta_baixa = consulta.lower()
     so_abertas = "aberta" in consulta_baixa or "abertas" in consulta_baixa
@@ -75,26 +79,23 @@ def listar_issues(consulta: str) -> str:
         escolhidas = [issue for _, issue in pontuados[:2]]
     if not escolhidas:
         return "Nenhuma issue de exemplo."
-    linhas = []
-    for issue in escolhidas:
-        linhas.append(
-            f"{issue['fonte']} {issue['id']} [{issue['estado']}] {issue['titulo']}\n{issue['corpo']}"
-        )
-    return "\n\n".join(linhas)
+    return "\n\n".join(_formatar_issue(issue) for issue in escolhidas)
+
+
+def _formatar_issue(issue: dict[str, Any]) -> str:
+    cabecalho = f"{issue['fonte']} {issue['id']} [{issue['estado']}] {issue['titulo']}"
+    return f"{cabecalho}\n{issue['corpo']}"
 
 
 def ler_issue(identificador: str) -> str:
     """Lê uma issue de exemplo pelo id, por exemplo GH-101 ou AI-22."""
     for issue in _ler_json("issues.json"):
-        if issue.get("id", "").lower() == identificador.lower():
-            return (
-                f"{issue['fonte']} {issue['id']} [{issue['estado']}] {issue['titulo']}\n"
-                f"{issue['corpo']}"
-            )
+        if str(issue.get("id", "")).lower() == identificador.lower():
+            return _formatar_issue(issue)
     return "Issue de exemplo não encontrada."
 
 
-FERRAMENTAS = {
+FERRAMENTAS: dict[str, Callable[..., str]] = {
     "listar_compromissos": listar_compromissos,
     "buscar_compromisso": buscar_compromisso,
     "listar_notas": listar_notas,
@@ -102,3 +103,28 @@ FERRAMENTAS = {
     "listar_issues": listar_issues,
     "ler_issue": ler_issue,
 }
+
+
+def parametros(nome: str) -> list[str]:
+    return list(inspect.signature(FERRAMENTAS[nome]).parameters)
+
+
+def descrever(nomes: Iterable[str]) -> str:
+    """Uma linha por ferramenta, com os argumentos e a docstring, para o prompt."""
+    linhas = []
+    for nome in nomes:
+        resumo = (inspect.getdoc(FERRAMENTAS[nome]) or "").splitlines()[0]
+        linhas.append(f"- {nome}({', '.join(parametros(nome))}): {resumo}")
+    return "\n".join(linhas)
+
+
+def validar_argumentos(nome: str, argumentos: Mapping[str, object]) -> dict[str, str]:
+    """Exige exatamente os argumentos da assinatura e devolve tudo como texto."""
+    if nome not in FERRAMENTAS:
+        raise ArgumentosInvalidos(f"ferramenta desconhecida: {nome}")
+    esperados = parametros(nome)
+    if sorted(argumentos) != sorted(esperados):
+        raise ArgumentosInvalidos(
+            f"{nome} espera {esperados or 'nenhum argumento'} e recebeu {sorted(argumentos)}"
+        )
+    return {chave: str(valor) for chave, valor in argumentos.items()}
