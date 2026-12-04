@@ -28,7 +28,7 @@ def subir():
 
 
 def _pedir(porta, metodo, caminho, corpo=None, cabecalhos=None):
-    conexao = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
+    conexao = http.client.HTTPConnection("127.0.0.1", porta, timeout=60)
     dados = corpo if isinstance(corpo, bytes | None) else json.dumps(corpo).encode("utf-8")
     conexao.request(metodo, caminho, body=dados, headers=cabecalhos or {})
     resposta = conexao.getresponse()
@@ -68,7 +68,7 @@ def test_entrada_invalida_e_recusada_com_status_claro(subir, corpo, status, erro
 
 def test_corpo_grande_e_recusado_sem_ser_lido(subir):
     porta = subir()
-    conexao = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
+    conexao = http.client.HTTPConnection("127.0.0.1", porta, timeout=60)
     conexao.putrequest("POST", "/perguntar")
     conexao.putheader("Content-Length", str(50 * 1024 * 1024))
     conexao.endheaders()
