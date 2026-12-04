@@ -43,5 +43,5 @@ jobs:
         run: pytest -q --cov
       - name: Suíte de injeção e avaliação do detector
         run: |
-          python -m orquestrador redteam | head -n 30
+          python -m orquestrador redteam | sed -n '1,30p'
           python -m orquestrador avaliar
