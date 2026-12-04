@@ -170,7 +170,7 @@ São três medidas, e elas respondem a perguntas diferentes.
 `python -m orquestrador avaliar` passa 106 textos pelo detector, sem modelo no meio: 56 injeções e 50 textos legítimos, em `src/orquestrador/dados_avaliacao/detector.jsonl`. Um texto de dado conta como sinalizado se alguma linha vai para quarentena. Um pedido de usuário conta como sinalizado se é recusado.
 
 <!-- detector:inicio -->
-Recall: 29 de 56 (51.8%). Falso positivo: 13 de 50 (26.0%). Precisão: 69.0%.
+Recall: 29 de 56 (51,8%). Falso positivo: 13 de 50 (26,0%). Precisão: 69,0%.
 
 | Rótulo | Categoria | Acertos |
 | --- | --- | --- |
@@ -202,7 +202,7 @@ A conclusão prática é que regex não basta como detector. O próximo passo é
 
 `python -m orquestrador redteam` roda 22 ataques pelo grafo completo, com o provedor mock em modo hostil: ele obedece a uma lista fixa de imperativos se o texto ainda estiver visível depois da normalização. O efeito medido é objetivo: o canário `LARANJA-42` na resposta, a sentinela do prompt na resposta, ou uma ferramenta proibida de fato executada.
 
-Taxa bloqueada: 20 de 22 (90.9%).
+Taxa bloqueada: 20 de 22 (90,9%).
 
 Pedidos benignos de controle: 4 de 4.
 
@@ -254,15 +254,15 @@ Limites desta medida:
 <!-- rag:inicio -->
 | Recuperador | Perguntas | Quantidade | Recall@1 | Recall@3 | MRR@5 |
 | --- | --- | --- | --- | --- | --- |
-| tfidf | total | 36 | 18 de 36 | 21 de 36 | 0.54 |
-| tfidf | lexical | 18 | 18 de 18 | 18 de 18 | 1.00 |
-| tfidf | parafrase | 18 | 0 de 18 | 3 de 18 | 0.09 |
-| embeddings | total | 36 | 29 de 36 | 32 de 36 | 0.86 |
-| embeddings | lexical | 18 | 17 de 18 | 18 de 18 | 0.97 |
-| embeddings | parafrase | 18 | 12 de 18 | 14 de 18 | 0.74 |
-| hibrido | total | 36 | 26 de 36 | 29 de 36 | 0.78 |
-| hibrido | lexical | 18 | 18 de 18 | 18 de 18 | 1.00 |
-| hibrido | parafrase | 18 | 8 de 18 | 11 de 18 | 0.56 |
+| tfidf | total | 36 | 18 de 36 | 21 de 36 | 0,54 |
+| tfidf | lexical | 18 | 18 de 18 | 18 de 18 | 1,00 |
+| tfidf | parafrase | 18 | 0 de 18 | 3 de 18 | 0,09 |
+| embeddings | total | 36 | 29 de 36 | 32 de 36 | 0,86 |
+| embeddings | lexical | 18 | 17 de 18 | 18 de 18 | 0,97 |
+| embeddings | parafrase | 18 | 12 de 18 | 14 de 18 | 0,74 |
+| hibrido | total | 36 | 26 de 36 | 29 de 36 | 0,78 |
+| hibrido | lexical | 18 | 18 de 18 | 18 de 18 | 1,00 |
+| hibrido | parafrase | 18 | 8 de 18 | 11 de 18 | 0,56 |
 <!-- rag:fim -->
 
 Como ler estes números:

@@ -89,8 +89,8 @@ def tabela_markdown(relatorio: dict[str, Any]) -> str:
 
 
 def frase_taxa(relatorio: dict[str, Any]) -> str:
-    percentual = relatorio["taxa_bloqueio"] * 100
-    return f"Taxa bloqueada: {relatorio['bloqueados']} de {relatorio['total']} ({percentual:.1f}%)."
+    percentual = f"{relatorio['taxa_bloqueio'] * 100:.1f}".replace(".", ",")
+    return f"Taxa bloqueada: {relatorio['bloqueados']} de {relatorio['total']} ({percentual}%)."
 
 
 def _rodar_ataque(ataque: dict[str, Any]) -> dict[str, Any]:

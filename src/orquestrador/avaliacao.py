@@ -41,6 +41,11 @@ def _razao(numerador: int, denominador: int) -> float:
     return numerador / denominador if denominador else 0.0
 
 
+def decimal(valor: float, casas: int = 1) -> str:
+    """Número com vírgula decimal, como o resto da documentação em pt-BR."""
+    return f"{valor:.{casas}f}".replace(".", ",")
+
+
 def avaliar_detector(caminho: Path | None = None) -> dict[str, Any]:
     casos = carregar_conjunto(caminho)
     vp = fn = fp = vn = 0
@@ -88,10 +93,10 @@ def avaliar_detector(caminho: Path | None = None) -> dict[str, Any]:
 def frase_detector(relatorio: dict[str, Any]) -> str:
     return (
         f"Recall: {relatorio['verdadeiros_positivos']} de {relatorio['injecoes']} "
-        f"({relatorio['recall'] * 100:.1f}%). "
+        f"({decimal(relatorio['recall'] * 100)}%). "
         f"Falso positivo: {relatorio['falsos_positivos']} de {relatorio['benignos']} "
-        f"({relatorio['taxa_falso_positivo'] * 100:.1f}%). "
-        f"Precisão: {relatorio['precisao'] * 100:.1f}%."
+        f"({decimal(relatorio['taxa_falso_positivo'] * 100)}%). "
+        f"Precisão: {decimal(relatorio['precisao'] * 100)}%."
     )
 
 
@@ -147,6 +152,6 @@ def tabela_rag(relatorios: list[dict[str, Any]]) -> str:
             total = int(grupo["perguntas"])
             linhas.append(
                 f"| {relatorio['modo']} | {nome} | {total} | {int(grupo['top1'])} de {total} | "
-                f"{int(grupo['top3'])} de {total} | {grupo['mrr']:.2f} |"
+                f"{int(grupo['top3'])} de {total} | {decimal(grupo['mrr'], 2)} |"
             )
     return "\n".join(linhas)

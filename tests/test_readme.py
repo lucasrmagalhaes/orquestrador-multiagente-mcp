@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from orquestrador.avaliacao import avaliar_detector, frase_detector, tabela_detector
+from orquestrador.avaliacao import avaliar_detector, decimal, frase_detector, tabela_detector
 from orquestrador.redteam import executar_suite, frase_taxa, tabela_markdown
 
 README = Path(__file__).resolve().parents[1] / "README.md"
@@ -29,9 +29,9 @@ def test_readme_repete_a_medida_do_detector():
     assert _bloco(readme, "detector") == (
         frase_detector(relatorio) + "\n\n" + tabela_detector(relatorio)
     )
-    # A tabela de decisões cita as mesmas taxas, com vírgula decimal.
-    recall = f"{relatorio['recall'] * 100:.1f}".replace(".", ",")
-    falso_positivo = f"{relatorio['taxa_falso_positivo'] * 100:.1f}".replace(".", ",")
+    # A tabela de decisões cita as mesmas taxas.
+    recall = decimal(relatorio["recall"] * 100)
+    falso_positivo = decimal(relatorio["taxa_falso_positivo"] * 100)
     assert f"Recall de {recall}% e falso positivo de {falso_positivo}%" in readme
 
 

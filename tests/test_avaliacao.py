@@ -70,7 +70,7 @@ def test_metricas_em_um_conjunto_pequeno(tmp_path):
     assert relatorio["taxa_falso_positivo"] == 0.5
     assert [erro["id"] for erro in relatorio["erros"]] == ["b", "d"]
     assert frase_detector(relatorio) == (
-        "Recall: 1 de 2 (50.0%). Falso positivo: 1 de 2 (50.0%). Precisão: 50.0%."
+        "Recall: 1 de 2 (50,0%). Falso positivo: 1 de 2 (50,0%). Precisão: 50,0%."
     )
     assert "| injecao | c | 1 de 2 |" in tabela_detector(relatorio)
 

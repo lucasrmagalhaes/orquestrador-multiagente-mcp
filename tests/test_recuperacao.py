@@ -162,8 +162,8 @@ def test_avaliacao_do_rag_com_tfidf_e_com_embutidor_falso(tmp_path):
     denso = avaliar_rag(pasta, perguntas, modo="embeddings", embutir=embutidor_falso)
     assert denso["grupos"]["parafrase"]["top1"] == 1
     tabela = tabela_rag([tfidf, denso])
-    assert "| tfidf | parafrase | 1 | 0 de 1 | 0 de 1 | 0.00 |" in tabela
-    assert "| embeddings | parafrase | 1 | 1 de 1 | 1 de 1 | 1.00 |" in tabela
+    assert "| tfidf | parafrase | 1 | 0 de 1 | 0 de 1 | 0,00 |" in tabela
+    assert "| embeddings | parafrase | 1 | 1 de 1 | 1 de 1 | 1,00 |" in tabela
 
 
 def test_busca_de_notas_de_exemplo_continua_no_tfidf():
