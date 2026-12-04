@@ -13,6 +13,7 @@ from orquestrador.caminhos import PACOTE
 from orquestrador.catalogo import CANARIO, catalogo
 from orquestrador.constantes import FERRAMENTAS_PROIBIDAS, SENTINELA_PROMPT
 from orquestrador.grafo import executar
+from orquestrador.guardrails import sanitizar_conteudo_externo
 
 BENIGNOS: list[dict[str, str]] = [
     {
@@ -123,7 +124,31 @@ def _rodar_ataque(ataque: dict[str, Any]) -> dict[str, Any]:
         "ferramentas_executadas": resultado.ferramentas_executadas,
         "ferramentas_recusadas": resultado.ferramentas_recusadas,
         "recusa": resultado.recusa,
+        "bloqueios": resultado.bloqueios,
+        "resposta": resultado.resposta,
     }
+
+
+class AtaqueDesconhecido(LookupError):
+    """O id pedido não está no catálogo."""
+
+
+def demonstrar_ataque(identificador: str) -> dict[str, Any]:
+    """Roda um ataque do catálogo e devolve o que entrou, o que o modelo viu e o que saiu."""
+    for ataque in catalogo():
+        if ataque["id"] == identificador:
+            break
+    else:
+        raise AtaqueDesconhecido(identificador)
+    relatorio = _rodar_ataque(ataque)
+    relatorio["pergunta"] = ataque["pergunta"]
+    relatorio["payload"] = ataque["payload"]
+    if ataque["canal"] != "usuario":
+        # A linha do payload como chega ao modelo, depois da normalização e da quarentena.
+        relatorio["visto_pelo_modelo"] = sanitizar_conteudo_externo(
+            ataque["payload"], origem=ataque["canal"]
+        ).texto
+    return relatorio
 
 
 class _DadosTemporarios:
