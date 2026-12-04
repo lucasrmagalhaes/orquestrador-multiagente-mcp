@@ -1,4 +1,4 @@
-.PHONY: ajuda instalar lint formatar tipos testes verificar redteam avaliar servir travar limpar
+.PHONY: ajuda instalar lint formatar tipos testes verificar redteam avaliar avaliar-rag latencia servir travar limpar
 
 PYTHON ?= python3
 VENV ?= .venv
@@ -9,6 +9,8 @@ ajuda:
 	@echo "make verificar  lint, formato, tipos e testes com cobertura (o mesmo que o CI)"
 	@echo "make redteam    roda a suíte de injeção no fluxo inteiro"
 	@echo "make avaliar    mede o detector no conjunto rotulado"
+	@echo "make avaliar-rag  mede o recuperador (recall@k e MRR)"
+	@echo "make latencia   mede a leitura por MCP stdio"
 	@echo "make servir     sobe o serviço HTTP na porta 8080"
 	@echo "make travar     regenera requirements*.txt com uv"
 
@@ -40,6 +42,12 @@ redteam:
 
 avaliar:
 	$(BIN)/python -m orquestrador avaliar
+
+avaliar-rag:
+	$(BIN)/python -m orquestrador avaliar-rag
+
+latencia:
+	$(BIN)/python scripts/latencia_mcp.py
 
 servir:
 	LLM_PROVIDER=mock $(BIN)/python -m orquestrador servir

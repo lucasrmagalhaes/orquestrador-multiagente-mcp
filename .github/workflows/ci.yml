@@ -41,7 +41,8 @@ jobs:
         run: mypy
       - name: Testes com cobertura
         run: pytest -q --cov
-      - name: Suíte de injeção e avaliação do detector
+      - name: Suíte de injeção e avaliações do detector e do recuperador
         run: |
           python -m orquestrador redteam | sed -n '1,30p'
           python -m orquestrador avaliar
+          python -m orquestrador avaliar-rag
