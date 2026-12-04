@@ -85,4 +85,37 @@ Procurei chaves, tokens, e-mails, `.env` e dados de empresa no working tree. Nã
 7. Versões travadas, ajuste do Dockerfile, LICENSE e CONTRIBUTING.
 8. README reescrito com exemplos de saída reais, decisões e limitações.
 
-O resultado de cada item está na seção seguinte, preenchida ao final.
+## O que foi feito
+
+Medido no fim da rodada, em Python 3.11 e 3.12, sem chave de API:
+
+| Verificação | Antes | Depois |
+| --- | --- | --- |
+| Testes | 30 | 115 |
+| Cobertura | 79% (linhas) | 97% (linhas e desvios), mínimo de 90% no CI |
+| `ruff check .` | 15 erros | sem erros, com mais regras ligadas |
+| `ruff format --check .` | 13 arquivos | sem diferenças |
+| `mypy` | 5 erros no modo padrão | sem erros no modo estrito |
+| CI | `pytest` em 3.12 | lint, formato, tipos, testes e as duas avaliações em 3.11 e 3.12 |
+| Detector, recall no conjunto rotulado | 21 de 56 (37,5%) | 29 de 56 (51,8%) |
+| Detector, falso positivo | 18 de 50 (36,0%) | 13 de 50 (26,0%) |
+| Suíte de 22 ataques no mock | 20 de 22 | 20 de 22 |
+
+Por achado:
+
+1. **Provedor real.** Os três defeitos foram corrigidos. O prompt lista a assinatura das ferramentas, os argumentos são validados antes da chamada, a segunda ferramenta recebe argumentos e o retorno dela entra em uma nova rodada do modelo. `tests/test_provedor_real.py` cobre o fluxo com um provedor falso. O caminho continua sem ter rodado com chave de verdade.
+2. **Detecção.** As cinco falhas listadas foram corrigidas, mais uma encontrada no caminho: uma ordem quebrada em duas linhas escapava da quarentena por linha.
+3. **Medida do detector.** Conjunto de 106 textos e comando `orquestrador avaliar`. A medida de antes foi feita no commit `1202e72`, antes de tocar na regex. Os ajustes foram feitos olhando os erros desse conjunto, então a medida de depois é de ajuste. O conjunto foi escrito por quem leu a regex. As duas ressalvas estão no README.
+4. **Serviço HTTP.** Limite de corpo e de pergunta, validação de tipos e de `thread_id`, limite de requisições por IP e resposta 500 sem detalhe interno.
+5. **Chave do Google.** Foi para o cabeçalho.
+6. **Lint e tipos.** Configurados no `pyproject.toml`, com `Makefile` e CI.
+7. **Itens menores.** Todos resolvidos. Os dois arquivos de `scripts/` repetiam comandos da CLI e foram removidos.
+
+## O que ficou de fora
+
+- **Rodar com um modelo comercial.** A regra desta rodada era não usar API paga. A suíte e o caminho com provedor real seguem medidos só com mock e provedor falso.
+- **Construir a imagem Docker.** Não havia Docker na máquina. O `Dockerfile` e o `docker-compose.yml` foram revisados à mão. Os comandos de instalação que o Dockerfile usa foram executados em um venv limpo.
+- **Executar o Makefile.** Não havia `make` na máquina. Cada comando dos alvos foi executado direto no terminal.
+- **Trocar a regex por um classificador.** É a mudança que mais melhoraria o detector. Ficou como próximo passo, com o conjunto rotulado servindo de régua.
+- **Sessão MCP persistente, autenticação no serviço e checkpoint externo.** Estão em Limitações e em Próximos passos no README.
+- **Os 13 falsos positivos e os 27 falsos negativos restantes do detector.** Não foram ajustados um a um, para não transformar o conjunto de avaliação em lista de exceções.
