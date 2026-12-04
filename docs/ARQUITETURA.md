@@ -86,7 +86,7 @@ stateDiagram-v2
 
 O que o supervisor faz a cada passagem (`no_supervisor` em `nos.py`):
 
-1. **Primeira passagem.** Analisa o pedido. Se for escrita ou tiver padrão de injeção, recusa e termina. Senão, monta o plano: a lista de agentes, na ordem agenda, notas, issues. Plano vazio termina com "Não encontrei um pedido para a agenda, as notas ou as issues de exemplo."
+1. **Primeira passagem.** Analisa o pedido. Se for escrita ou tiver padrão de injeção, recusa e termina. Senão, monta o plano: a lista de agentes a consultar. Com o mock, a ordem é sempre agenda, notas, issues. Plano vazio termina com "Não encontrei um pedido para a agenda, as notas ou as issues de exemplo."
 2. **Passagens seguintes.** Tira o próximo agente do plano e delega.
 3. **Plano vazio com resultados.** Junta os textos dos agentes, um por linha, e termina.
 

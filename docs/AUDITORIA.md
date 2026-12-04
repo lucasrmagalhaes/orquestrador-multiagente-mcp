@@ -148,3 +148,44 @@ Revisão do que a primeira rodada deixou, feita no mesmo dia. Os números da tab
 - A máquina desta rodada estava sobrecarregada por outros processos (load average acima de 100). A suíte leva de 5 a 20 segundos quando a máquina está livre e levou vários minutos nos picos. Os tempos limite dos testes de rede local foram alargados por causa disso. Em duas execuções durante um pico, um teste de integração por stdio (`test_servidor_anuncia_exatamente_a_lista_de_leitura_do_agente[notas]`) falhou. Não consegui reproduzir a falha com o teste isolado, nem em outras execuções completas, nem com carga artificial de CPU. Atribuo ao tempo de subida do processo sob disputa de disco, mas não confirmei a causa.
 - Não criei o `.pre-commit-config.yaml`: a política de permissões do ambiente bloqueou a escrita desse arquivo. O `CONTRIBUTING.md` continua apontando para `make verificar`.
 
+## Terceira rodada: documentação
+
+Feita no mesmo dia, com foco em documentação. Os números de teste desta seção são do fim da terceira rodada: 161 testes, 97% de cobertura.
+
+### O que estava errado ou faltando
+
+- **O README dizia "sem retry"** na tabela de decisões, depois de a nova tentativa ter sido implementada na segunda rodada. Nenhum teste conferia essa linha.
+- **A contagem de testes do README estava atrasada** (150, com 155 na suíte).
+- **Os números misturavam ponto e vírgula decimal**: `90.9%` em uma frase e `51,8%` em outra. As saídas da CLI passaram a usar vírgula.
+- **O README dizia "antes dos ajustes desta rodada"**, que só faz sentido para quem leu esta auditoria.
+- **Não havia como ver um ataque acontecer.** A suíte imprimia uma tabela de bloqueado ou vazou. Faltava mostrar o payload, o que o modelo recebe no lugar dele e a resposta.
+- **Um diagrama só**, e nenhum de sequência, de estados ou do ciclo de vida da sessão MCP.
+- **As decisões tinham motivo e custo, sem as alternativas descartadas.**
+- **Não havia modelo de ameaças.** As camadas de defesa estavam descritas, sem dizer contra quem.
+- **Os códigos de resposta do serviço estavam em um parágrafo corrido.**
+
+### O que foi feito
+
+1. **Comando `ataque`** e opção `perguntar --json` na CLI, para a documentação poder mostrar saídas reais.
+2. **`docs/ARQUITETURA.md`**, com sete diagramas: componentes, estados do grafo, sequência de um pedido, tratamento do texto recuperado, ciclo de vida da sessão MCP, retomada e recuperador.
+3. **`docs/SEGURANCA.md`**: fronteiras de confiança, objetivos do atacante, as cinco camadas com a saída real de um ataque em cada uma, um ataque que passa, a superfície do serviço HTTP e o que não está coberto.
+4. **`docs/AVALIACAO.md`**: critério e métrica de cada medida, tabelas completas, exemplos reais de falso negativo e falso positivo, e o que nenhuma das três mede.
+5. **`docs/DECISOES.md`**: dez decisões com contexto, alternativas descartadas e consequências.
+6. **`docs/API.md`**: comandos, serviço HTTP com tabela de códigos e respostas reais, formato do resultado e todas as variáveis de ambiente.
+7. **README reorganizado**: abre com um ataque bloqueado e um que passa, traz os números de destaque das três medidas e aponta para os documentos acima.
+8. **`tests/test_docs.py`**: links e âncoras entre os documentos, padrões e ferramentas citados em `SEGURANCA.md` contra o código, e ataques citados contra o catálogo. `tests/test_readme.py` passou a conferir o README e `docs/AVALIACAO.md`.
+
+### Como os exemplos foram obtidos
+
+- Toda saída de comando nos documentos foi copiada de uma execução feita nesta rodada, com o provedor mock. Onde uma saída foi encurtada ou reformatada, o texto diz.
+- As respostas HTTP de `docs/API.md` vieram do serviço rodando localmente, com `ORQUESTRADOR_TOKEN` definida como `token-de-exemplo`.
+- Os nove diagramas foram renderizados com o `@mermaid-js/mermaid-cli`, instalado fora do repositório. Renderizar sem erro garante a sintaxe. Não conferi a aparência de cada um no GitHub.
+
+### Ressalvas desta rodada
+
+- O teste de documentação não renderiza mermaid. Um diagrama com erro de sintaxe passa no CI. A conferência é manual, e o `CONTRIBUTING.md` diz como fazer.
+- O teste de âncoras reimplementa a regra do GitHub para gerar a âncora de um título. Ela cobre os títulos que existem hoje. Um título com caractere fora do comum pode gerar uma âncora diferente da do GitHub.
+- A contagem de testes e a cobertura no README são digitadas à mão e nenhum teste as confere.
+- Os horários e identificadores nos exemplos são os da execução em que foram coletados. Os exemplos do README que vieram das rodadas anteriores não foram coletados de novo quando a saída não mudou.
+- O que ficou de fora nas rodadas anteriores continua de fora: rodar com um modelo comercial, construir a imagem Docker e executar o Makefile.
+

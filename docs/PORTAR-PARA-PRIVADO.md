@@ -34,8 +34,20 @@ Lista das mudanças desta rodada que valem no repositório original. Está em or
 16. **Nova tentativa nos provedores**, em `_post_json` de `llm.py`.
 17. `.github/dependabot.yml`.
 
+## Terceira rodada
+
+18. **Comando `ataque` e `perguntar --json`** (`feat: comando 'ataque' mostra um ataque de ponta a ponta...`). Arquivos: `cli.py` e `redteam.py`. No privado, o `ataque` é a forma mais rápida de mostrar o projeto em uma conversa. Confira antes se o catálogo de lá não tem payload com dado real.
+19. **Vírgula decimal nas saídas** (`style: usa vírgula decimal nas saídas das avaliações`). Arquivos: `avaliacao.py` e `redteam.py`. Se algum job do privado lê a taxa por regex, ele quebra com essa mudança.
+20. **Os cinco documentos de `docs/`**: `ARQUITETURA.md`, `SEGURANCA.md`, `AVALIACAO.md`, `DECISOES.md` e `API.md`. A estrutura vale como está. O conteúdo precisa de revisão no privado:
+    - Em `AVALIACAO.md`, os blocos entre marcadores e os exemplos de erro precisam ser gerados de novo com os dados de lá.
+    - Em `SEGURANCA.md` e `API.md`, as saídas de exemplo precisam ser coletadas de novo. Não copie uma saída que mostre nota, issue ou compromisso real.
+    - Em `ARQUITETURA.md`, confira os diagramas contra o código de lá, principalmente se o privado tiver ferramentas de escrita ou mais agentes.
+    - Em `DECISOES.md`, a decisão 2 (só leitura) e a 7 (mock como padrão) podem não valer no privado.
+21. **`tests/test_docs.py`** e a nova versão de `tests/test_readme.py`. Portar junto com os documentos, porque os testes citam os nomes dos arquivos.
+
 ## Cuidados ao portar
 
 - A formatação do ruff mexeu em quase todos os arquivos (`chore: configura ruff e mypy e aplica formatação`). Aplique `ruff format` no privado antes de portar o resto, para os diffs seguintes ficarem pequenos.
 - O modelo padrão da Anthropic mudou para `claude-haiku-5-5`. Os padrões de OpenAI e Google não foram conferidos e ficaram como estavam.
 - `scripts/` foi removido aqui. Se o privado usa esses atalhos em algum job, mantenha.
+- Os diagramas mermaid não são conferidos por teste. Depois de editar um, renderize com `npx -p @mermaid-js/mermaid-cli mmdc -i arquivo.mmd -o saida.svg` ou veja o preview do GitHub.
