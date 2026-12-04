@@ -10,3 +10,11 @@ def _ambiente_de_teste(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _encerra_servidores_mcp():
+    yield
+    from orquestrador.mcp_cliente import fechar_sessoes
+
+    fechar_sessoes()

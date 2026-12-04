@@ -1,11 +1,20 @@
-"""Cliente das ferramentas. stdio fala com os servidores MCP. processo usa o mesmo código."""
+"""Cliente das ferramentas.
+
+No modo `stdio`, cada agente fala com o próprio servidor MCP por uma sessão que
+fica aberta entre as leituras. No modo `processo`, as mesmas funções são chamadas
+em memória, sem MCP, para os testes rápidos.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import atexit
 import json
 import os
 import sys
+import threading
+from concurrent.futures import TimeoutError as TempoEsgotado
+from pathlib import Path
 from typing import Any
 
 from orquestrador.caminhos import diretorio_servidores
@@ -17,6 +26,20 @@ _SERVIDORES = {
     "issues": "issues_server.py",
 }
 
+# O servidor MCP recebe só o que precisa para ler os dados de exemplo.
+# Chaves de LLM e de tracing ficam no processo do orquestrador.
+_AMBIENTE_REPASSADO = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "SYSTEMROOT",
+    "VIRTUAL_ENV",
+    "ORQUESTRADOR_DATA",
+    "ORQUESTRADOR_RAIZ",
+)
+
 
 class FerramentaIndisponivel(RuntimeError):
     """A ferramenta não existe, o servidor não respondeu ou os argumentos não servem."""
@@ -24,6 +47,13 @@ class FerramentaIndisponivel(RuntimeError):
 
 def modo_mcp() -> str:
     return os.environ.get("ORQUESTRADOR_MCP", "stdio").strip().lower() or "stdio"
+
+
+def tempo_limite() -> float:
+    try:
+        return max(float(os.environ.get("ORQUESTRADOR_MCP_TIMEOUT", "30")), 0.1)
+    except ValueError:
+        return 30.0
 
 
 def chamar(agente: str, nome: str, argumentos: dict[str, str]) -> str:
@@ -39,34 +69,178 @@ def chamar(agente: str, nome: str, argumentos: dict[str, str]) -> str:
     if modo == "processo":
         return FERRAMENTAS[nome](**validos)
     if modo == "stdio":
-        return asyncio.run(_chamar_stdio(agente, nome, validos))
+        return _gerente.chamar(agente, nome, validos)
     raise FerramentaIndisponivel(f"modo MCP desconhecido: {modo}")
 
 
-async def _chamar_stdio(agente: str, nome: str, argumentos: dict[str, str]) -> str:
-    from mcp.client.session import ClientSession
-    from mcp.client.stdio import StdioServerParameters, stdio_client
+def ferramentas_do_servidor(agente: str) -> frozenset[str]:
+    """Nomes que o servidor MCP do agente anuncia em `list_tools`."""
+    if agente not in _SERVIDORES:
+        raise FerramentaIndisponivel(f"agente sem servidor MCP: {agente}")
+    return _gerente.ferramentas(agente)
 
-    script = diretorio_servidores() / _SERVIDORES[agente]
-    if not script.exists():
-        raise FerramentaIndisponivel(f"servidor ausente: {script}")
-    ambiente = os.environ.copy()
-    raiz_src = str(script.resolve().parents[1] / "src")
-    ambiente["PYTHONPATH"] = raiz_src + os.pathsep + ambiente.get("PYTHONPATH", "")
-    params = StdioServerParameters(
-        command=sys.executable,
-        args=[str(script)],
-        env=ambiente,
-    )
-    async with (
-        stdio_client(params) as (leitura, escrita),
-        ClientSession(leitura, escrita) as sessao,
-    ):
-        await sessao.initialize()
-        resultado = await sessao.call_tool(nome, argumentos)
-    if getattr(resultado, "is_error", False):
-        raise FerramentaIndisponivel(_textos(resultado) or nome)
-    return _textos(resultado)
+
+def fechar_sessoes() -> None:
+    """Encerra os servidores MCP abertos. Chamado sozinho na saída do processo."""
+    _gerente.fechar()
+
+
+def ambiente_do_servidor(script: Path) -> dict[str, str]:
+    ambiente = {nome: os.environ[nome] for nome in _AMBIENTE_REPASSADO if nome in os.environ}
+    ambiente["PYTHONPATH"] = str(script.resolve().parents[1] / "src")
+    return ambiente
+
+
+class _Sessao:
+    """Um servidor MCP aberto. A tarefa `manter` segura os contextos até o encerramento."""
+
+    def __init__(self, script: Path, ambiente: dict[str, str]) -> None:
+        self.script = script
+        self.ambiente = ambiente
+        self.cliente: Any = None
+        self.ferramentas: frozenset[str] = frozenset()
+        self.erro: BaseException | None = None
+        self.pronta = asyncio.Event()
+        self.encerrar = asyncio.Event()
+        self.tarefa: asyncio.Task[None] | None = None
+
+    def serve(self, script: Path, ambiente: dict[str, str]) -> bool:
+        viva = self.tarefa is not None and not self.tarefa.done() and self.cliente is not None
+        return viva and self.script == script and self.ambiente == ambiente
+
+    async def manter(self) -> None:
+        from mcp.client.session import ClientSession
+        from mcp.client.stdio import StdioServerParameters, stdio_client
+
+        params = StdioServerParameters(
+            command=sys.executable, args=[str(self.script)], env=self.ambiente
+        )
+        try:
+            async with (
+                stdio_client(params) as (leitura, escrita),
+                ClientSession(leitura, escrita) as cliente,
+            ):
+                await cliente.initialize()
+                anunciadas = await cliente.list_tools()
+                self.ferramentas = frozenset(item.name for item in anunciadas.tools)
+                self.cliente = cliente
+                self.pronta.set()
+                await self.encerrar.wait()
+        except Exception as exc:
+            self.erro = exc
+        finally:
+            self.cliente = None
+            self.pronta.set()
+
+    async def fechar(self) -> None:
+        self.encerrar.set()
+        if self.tarefa is None:
+            return
+        _, pendentes = await asyncio.wait([self.tarefa], timeout=2)
+        if pendentes:
+            # Servidor que nem chegou a responder: cancela para o processo não ficar órfão.
+            self.tarefa.cancel()
+            await asyncio.wait([self.tarefa], timeout=3)
+
+
+class GerenteDeSessoes:
+    """Mantém um laço asyncio em uma thread e uma sessão MCP por agente.
+
+    O grafo é síncrono. Cada leitura entra no laço por `run_coroutine_threadsafe`
+    e reaproveita o servidor já aberto. A sessão é reaberta se o servidor morrer
+    ou se o diretório de dados mudar, como acontece a cada ataque da suíte.
+    """
+
+    def __init__(self) -> None:
+        self._laco: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._sessoes: dict[str, _Sessao] = {}
+        self._trava = threading.Lock()
+
+    def chamar(self, agente: str, nome: str, argumentos: dict[str, str]) -> str:
+        resultado = self._executar(self._chamar(agente, nome, argumentos))
+        if getattr(resultado, "is_error", False):
+            raise FerramentaIndisponivel(_textos(resultado) or nome)
+        return _textos(resultado)
+
+    def ferramentas(self, agente: str) -> frozenset[str]:
+        sessao: _Sessao = self._executar(self._sessao(agente))
+        return sessao.ferramentas
+
+    def fechar(self) -> None:
+        with self._trava:
+            laco, thread = self._laco, self._thread
+            self._laco = self._thread = None
+        if laco is None or thread is None:
+            return
+        asyncio.run_coroutine_threadsafe(self._fechar_todas(), laco).result(timeout=15)
+        laco.call_soon_threadsafe(laco.stop)
+        thread.join(timeout=5)
+        laco.close()
+
+    def _executar(self, corrotina: Any) -> Any:
+        futuro = asyncio.run_coroutine_threadsafe(corrotina, self._garantir_laco())
+        try:
+            return futuro.result(timeout=tempo_limite())
+        except TempoEsgotado as exc:
+            futuro.cancel()
+            raise FerramentaIndisponivel("o servidor MCP não respondeu no tempo limite") from exc
+        except FerramentaIndisponivel:
+            raise
+        except Exception as exc:
+            raise FerramentaIndisponivel(f"falha na sessão MCP: {exc}") from exc
+
+    def _garantir_laco(self) -> asyncio.AbstractEventLoop:
+        with self._trava:
+            if self._laco is None:
+                self._laco = asyncio.new_event_loop()
+                self._thread = threading.Thread(
+                    target=self._laco.run_forever, name="sessoes-mcp", daemon=True
+                )
+                self._thread.start()
+            return self._laco
+
+    async def _sessao(self, agente: str) -> _Sessao:
+        script = diretorio_servidores() / _SERVIDORES[agente]
+        if not script.exists():
+            raise FerramentaIndisponivel(f"servidor ausente: {script}")
+        ambiente = ambiente_do_servidor(script)
+        atual = self._sessoes.get(agente)
+        if atual is not None and atual.serve(script, ambiente):
+            return atual
+        if atual is not None:
+            await atual.fechar()
+        nova = _Sessao(script, ambiente)
+        nova.tarefa = asyncio.get_running_loop().create_task(nova.manter())
+        self._sessoes[agente] = nova
+        await nova.pronta.wait()
+        if nova.cliente is None:
+            del self._sessoes[agente]
+            raise FerramentaIndisponivel(f"o servidor MCP de {agente} não iniciou: {nova.erro}")
+        return nova
+
+    async def _chamar(self, agente: str, nome: str, argumentos: dict[str, str]) -> Any:
+        sessao = await self._sessao(agente)
+        if nome not in sessao.ferramentas:
+            raise FerramentaIndisponivel(f"o servidor MCP de {agente} não anuncia {nome}")
+        try:
+            return await sessao.cliente.call_tool(nome, argumentos)
+        except Exception:
+            # Servidor caído no meio: descarta a sessão e tenta uma vez em uma nova.
+            await sessao.fechar()
+            self._sessoes.pop(agente, None)
+            sessao = await self._sessao(agente)
+            return await sessao.cliente.call_tool(nome, argumentos)
+
+    async def _fechar_todas(self) -> None:
+        sessoes = list(self._sessoes.values())
+        self._sessoes.clear()
+        for sessao in sessoes:
+            await sessao.fechar()
+
+
+_gerente = GerenteDeSessoes()
+atexit.register(fechar_sessoes)
 
 
 def _textos(resultado: Any) -> str:
