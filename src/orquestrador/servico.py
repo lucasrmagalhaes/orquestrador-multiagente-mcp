@@ -4,20 +4,73 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import threading
+import time
 import uuid
+from collections import deque
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from orquestrador.grafo import executar
 from orquestrador.llm import ChaveAusente, ProvedorErro, provedor_atual
 from orquestrador.nos import FalhaControlada
+from orquestrador.tracing import logger
+
+LIMITE_CORPO_BYTES = 16 * 1024
+LIMITE_PERGUNTA = 2000
+_THREAD_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+_MAX_CLIENTES = 10_000
 
 
-def criar_checkpointer():
+class PedidoInvalido(ValueError):
+    """Erro de entrada com o status HTTP que deve voltar ao cliente."""
+
+    def __init__(self, status: int, mensagem: str) -> None:
+        super().__init__(mensagem)
+        self.status = status
+
+
+class LimitadorDeTaxa:
+    """Janela deslizante de 60 segundos por cliente, em memória. Zero desliga."""
+
+    def __init__(self, por_minuto: int, relogio: Callable[[], float] = time.monotonic) -> None:
+        self.por_minuto = por_minuto
+        self._relogio = relogio
+        self._janelas: dict[str, deque[float]] = {}
+        self._trava = threading.Lock()
+
+    def permitir(self, cliente: str) -> bool:
+        if self.por_minuto <= 0:
+            return True
+        agora = self._relogio()
+        with self._trava:
+            if cliente not in self._janelas and len(self._janelas) >= _MAX_CLIENTES:
+                self._janelas.clear()
+            janela = self._janelas.setdefault(cliente, deque())
+            while janela and agora - janela[0] >= 60:
+                janela.popleft()
+            if len(janela) >= self.por_minuto:
+                return False
+            janela.append(agora)
+            return True
+
+
+def limite_por_minuto() -> int:
+    bruto = os.environ.get("ORQUESTRADOR_LIMITE_POR_MINUTO", "60").strip()
+    try:
+        return max(int(bruto), 0)
+    except ValueError:
+        return 60
+
+
+def criar_checkpointer() -> BaseCheckpointSaver[Any]:
     caminho = os.environ.get("ORQUESTRADOR_CHECKPOINT", "").strip()
     if not caminho:
         return MemorySaver()
@@ -25,10 +78,43 @@ def criar_checkpointer():
     return SqliteSaver(conexao)
 
 
+def validar_carga(carga: object) -> tuple[str, str, bool]:
+    """Devolve pergunta, thread_id e se é retomada. Levanta PedidoInvalido com o status."""
+    if not isinstance(carga, dict):
+        raise PedidoInvalido(400, "o corpo precisa ser um objeto json")
+    retomar = carga.get("retomar", False)
+    if not isinstance(retomar, bool):
+        raise PedidoInvalido(400, "retomar precisa ser booleano")
+    pergunta = carga.get("pergunta", "")
+    if not isinstance(pergunta, str):
+        raise PedidoInvalido(400, "pergunta precisa ser texto")
+    if len(pergunta) > LIMITE_PERGUNTA:
+        raise PedidoInvalido(413, f"pergunta acima de {LIMITE_PERGUNTA} caracteres")
+    thread_id = carga.get("thread_id")
+    if thread_id is None:
+        if retomar:
+            raise PedidoInvalido(400, "retomar exige thread_id")
+        thread_id = str(uuid.uuid4())
+    elif not isinstance(thread_id, str) or not _THREAD_ID.fullmatch(thread_id):
+        raise PedidoInvalido(400, "thread_id invalido")
+    if not retomar and not pergunta.strip():
+        raise PedidoInvalido(400, "pergunta vazia")
+    return pergunta, thread_id, retomar
+
+
 class Servidor(ThreadingHTTPServer):
-    def __init__(self, endereco: tuple[str, int], checkpointer=None) -> None:
+    daemon_threads = True
+
+    def __init__(
+        self,
+        endereco: tuple[str, int],
+        checkpointer: BaseCheckpointSaver[Any] | None = None,
+        limitador: LimitadorDeTaxa | None = None,
+    ) -> None:
         super().__init__(endereco, Tratador)
         self.checkpointer = checkpointer if checkpointer is not None else criar_checkpointer()
+        self.limitador = limitador or LimitadorDeTaxa(limite_por_minuto())
+        # O grafo roda um pedido por vez: a conexão SQLite do checkpoint é uma só.
         self.trava = threading.Lock()
 
 
@@ -45,18 +131,14 @@ class Tratador(BaseHTTPRequestHandler):
         if self.path.split("?", 1)[0] != "/perguntar":
             self._json(404, {"erro": "caminho nao encontrado"})
             return
-        try:
-            tamanho = int(self.headers.get("Content-Length", "0"))
-            bruto = self.rfile.read(tamanho).decode("utf-8")
-            carga = json.loads(bruto or "{}")
-        except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
-            self._json(400, {"erro": "json invalido"})
+        if not self.server.limitador.permitir(self.client_address[0]):
+            self.close_connection = True
+            self._json(429, {"erro": "muitas requisicoes"}, {"Retry-After": "60"})
             return
-        thread_id = str(carga.get("thread_id") or uuid.uuid4())
-        retomar = bool(carga.get("retomar"))
-        pergunta = str(carga.get("pergunta") or "")
-        if not retomar and not pergunta.strip():
-            self._json(400, {"erro": "pergunta vazia"})
+        try:
+            pergunta, thread_id, retomar = validar_carga(self._ler_corpo())
+        except PedidoInvalido as exc:
+            self._json(exc.status, {"erro": str(exc)})
             return
         try:
             with self.server.trava:
@@ -75,6 +157,11 @@ class Tratador(BaseHTTPRequestHandler):
         except ProvedorErro as exc:
             self._json(502, {"erro": str(exc)})
             return
+        except Exception:
+            # O detalhe fica no log do servidor e não vai para o cliente.
+            logger.exception("erro interno em /perguntar")
+            self._json(500, {"erro": "erro interno", "thread_id": thread_id})
+            return
         self._json(
             200,
             {
@@ -89,14 +176,35 @@ class Tratador(BaseHTTPRequestHandler):
             },
         )
 
-    def log_message(self, formato: str, *args) -> None:
+    def _ler_corpo(self) -> object:
+        try:
+            tamanho = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            tamanho = -1
+        if tamanho < 0:
+            self.close_connection = True
+            raise PedidoInvalido(400, "content-length invalido")
+        if tamanho > LIMITE_CORPO_BYTES:
+            # O corpo não é lido. A conexão fecha para o resto não virar outro pedido.
+            self.close_connection = True
+            raise PedidoInvalido(413, f"corpo acima de {LIMITE_CORPO_BYTES} bytes")
+        try:
+            return json.loads(self.rfile.read(tamanho).decode("utf-8") or "{}")
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise PedidoInvalido(400, "json invalido") from exc
+
+    def log_message(self, format: str, *args: Any) -> None:
         return
 
-    def _json(self, status: int, carga: dict) -> None:
+    def _json(
+        self, status: int, carga: dict[str, Any], cabecalhos: dict[str, str] | None = None
+    ) -> None:
         corpo = json.dumps(carga, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(corpo)))
+        for nome, valor in (cabecalhos or {}).items():
+            self.send_header(nome, valor)
         self.end_headers()
         self.wfile.write(corpo)
 
