@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 
 from orquestrador.redteam import executar_suite, frase_taxa, rodar_benignos, tabela_markdown
-from orquestrador.tracing import configurar_log
+from orquestrador.tracing import configurar_log, logger
 
 _USO = """uso: orquestrador "pedido"      responde a um pedido (igual a perguntar)
      orquestrador perguntar "pedido"
@@ -24,8 +25,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if argumentos else 2
     comando = argumentos[0]
     if comando == "redteam":
-        relatorio = executar_suite()
-        benignos = rodar_benignos()
+        # O log por etapa de dezenas de execuções esconderia o relatório.
+        nivel = logger.level
+        logger.setLevel(logging.WARNING)
+        try:
+            relatorio = executar_suite()
+            benignos = rodar_benignos()
+        finally:
+            logger.setLevel(nivel)
         print(frase_taxa(relatorio))
         print(tabela_markdown(relatorio))
         print(
