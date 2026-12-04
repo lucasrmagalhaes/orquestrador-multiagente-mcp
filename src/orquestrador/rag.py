@@ -85,8 +85,9 @@ def _cosseno(esquerda: dict[str, float], direita: dict[str, float]) -> float:
 
 
 class IndiceNotas:
-    def __init__(self, trechos: list[Trecho]) -> None:
+    def __init__(self, trechos: list[Trecho], idf: dict[str, float] | None = None) -> None:
         self.trechos = trechos
+        self._idf = idf or {}
 
     @classmethod
     def carregar(cls, pasta: Path) -> IndiceNotas:
@@ -101,9 +102,7 @@ class IndiceNotas:
         total = max(len(documentos), 1)
         idf = {token: math.log((1 + total) / (1 + freq)) + 1 for token, freq in df.items()}
         trechos = [Trecho(fonte, texto, _vetor(tokens, idf)) for fonte, texto, tokens in documentos]
-        indice = cls(trechos)
-        indice._idf = idf
-        return indice
+        return cls(trechos, idf)
 
     def buscar(self, consulta: str, k: int = 3) -> list[Trecho]:
         if not self.trechos:
