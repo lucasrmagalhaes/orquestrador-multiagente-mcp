@@ -7,3 +7,11 @@ venv
 .env
 reports
 *.egg-info
+tests
+docs
+deploy
+.github
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
