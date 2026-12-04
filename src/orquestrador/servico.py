@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import re
@@ -18,7 +19,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from orquestrador.grafo import executar
+from orquestrador.grafo import NadaParaRetomar, executar
 from orquestrador.llm import ChaveAusente, ProvedorErro, provedor_atual
 from orquestrador.nos import FalhaControlada
 from orquestrador.tracing import logger
@@ -70,6 +71,11 @@ def limite_por_minuto() -> int:
         return 60
 
 
+def token_de_acesso() -> str:
+    """Token exigido em /perguntar. Vazio deixa o serviço aberto, como na demonstração."""
+    return os.environ.get("ORQUESTRADOR_TOKEN", "").strip()
+
+
 def criar_checkpointer() -> BaseCheckpointSaver[Any]:
     caminho = os.environ.get("ORQUESTRADOR_CHECKPOINT", "").strip()
     if not caminho:
@@ -114,6 +120,7 @@ class Servidor(ThreadingHTTPServer):
         super().__init__(endereco, Tratador)
         self.checkpointer = checkpointer if checkpointer is not None else criar_checkpointer()
         self.limitador = limitador or LimitadorDeTaxa(limite_por_minuto())
+        self.token = token_de_acesso()
         # O grafo roda um pedido por vez: a conexão SQLite do checkpoint é uma só.
         self.trava = threading.Lock()
 
@@ -135,6 +142,10 @@ class Tratador(BaseHTTPRequestHandler):
             self.close_connection = True
             self._json(429, {"erro": "muitas requisicoes"}, {"Retry-After": "60"})
             return
+        if not self._autorizado():
+            self.close_connection = True
+            self._json(401, {"erro": "token ausente ou invalido"}, {"WWW-Authenticate": "Bearer"})
+            return
         try:
             pergunta, thread_id, retomar = validar_carga(self._ler_corpo())
         except PedidoInvalido as exc:
@@ -148,8 +159,14 @@ class Tratador(BaseHTTPRequestHandler):
                     checkpointer=self.server.checkpointer,
                     retomar=retomar,
                 )
+                # Pedido concluído não precisa de checkpoint. Sem isso a memória só cresce
+                # e quem soubesse o thread_id poderia reler a resposta.
+                self.server.checkpointer.delete_thread(thread_id)
         except FalhaControlada as exc:
             self._json(409, {"erro": str(exc), "thread_id": thread_id, "retomavel": True})
+            return
+        except NadaParaRetomar as exc:
+            self._json(404, {"erro": str(exc)})
             return
         except ChaveAusente as exc:
             self._json(503, {"erro": str(exc)})
@@ -175,6 +192,13 @@ class Tratador(BaseHTTPRequestHandler):
                 "trace": resultado.trace,
             },
         )
+
+    def _autorizado(self) -> bool:
+        if not self.server.token:
+            return True
+        recebido = self.headers.get("Authorization", "")
+        esperado = f"Bearer {self.server.token}"
+        return hmac.compare_digest(recebido.encode("utf-8"), esperado.encode("utf-8"))
 
     def _ler_corpo(self) -> object:
         try:

@@ -38,3 +38,16 @@ def pytest_raises(erro):
     import pytest
 
     return pytest.raises(erro)
+
+
+def test_retomar_thread_desconhecida_ou_concluida_levanta_erro_claro():
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from orquestrador.grafo import NadaParaRetomar
+
+    saver = MemorySaver()
+    with pytest_raises(NadaParaRetomar):
+        executar(None, thread_id="nunca-existiu", checkpointer=saver, retomar=True)
+    executar("Quais compromissos tenho em 2026-11-21?", thread_id="feita", checkpointer=saver)
+    with pytest_raises(NadaParaRetomar):
+        executar(None, thread_id="feita", checkpointer=saver, retomar=True)

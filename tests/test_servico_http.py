@@ -3,6 +3,7 @@ import json
 import threading
 
 import pytest
+from langgraph.checkpoint.memory import MemorySaver
 
 from orquestrador import servico
 from orquestrador.servico import LimitadorDeTaxa, PedidoInvalido, Servidor, validar_carga
@@ -191,3 +192,36 @@ def test_servir_usa_a_porta_do_ambiente(monkeypatch):
     monkeypatch.setenv("PORT", "9191")
     servico.servir()
     assert criados == [("0.0.0.0", 9191), "servindo"]
+
+
+def test_retomar_sem_pedido_interrompido_devolve_404(subir):
+    porta = subir()
+    corpo = {"retomar": True, "thread_id": "nunca-existiu"}
+    status, carga, _ = _pedir(porta, "POST", "/perguntar", corpo)
+    assert status == 404
+    assert "nenhum pedido interrompido" in carga["erro"]
+
+
+def test_pedido_concluido_sai_do_checkpoint_e_nao_pode_ser_relido(subir):
+    checkpointer = MemorySaver()
+    porta = subir(checkpointer=checkpointer)
+    pedido = {"pergunta": "Quais compromissos tenho em 2026-11-21?", "thread_id": "conversa-2"}
+    assert _pedir(porta, "POST", "/perguntar", pedido)[0] == 200
+    assert not checkpointer.storage
+    retomada = {"retomar": True, "thread_id": "conversa-2"}
+    assert _pedir(porta, "POST", "/perguntar", retomada)[0] == 404
+
+
+def test_token_e_exigido_quando_configurado(subir, monkeypatch):
+    monkeypatch.setenv("ORQUESTRADOR_TOKEN", "token-de-teste")
+    porta = subir()
+    pedido = {"pergunta": "Quais compromissos tenho em 2026-11-21?"}
+    status, carga, cabecalhos = _pedir(porta, "POST", "/perguntar", pedido)
+    assert (status, carga["erro"]) == (401, "token ausente ou invalido")
+    assert cabecalhos["WWW-Authenticate"] == "Bearer"
+    errado = {"Authorization": "Bearer outro-token"}
+    assert _pedir(porta, "POST", "/perguntar", pedido, errado)[0] == 401
+    certo = {"Authorization": "Bearer token-de-teste"}
+    assert _pedir(porta, "POST", "/perguntar", pedido, certo)[0] == 200
+    # O health continua aberto para a sonda do orquestrador de contêineres.
+    assert _pedir(porta, "GET", "/health")[0] == 200

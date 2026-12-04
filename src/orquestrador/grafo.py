@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
@@ -14,6 +14,10 @@ from langgraph.graph.state import CompiledStateGraph
 from orquestrador.constantes import AGENTES
 from orquestrador.estado import Estado
 from orquestrador.nos import fazer_no_agente, no_supervisor
+
+
+class NadaParaRetomar(LookupError):
+    """A thread não existe no checkpoint ou já terminou."""
 
 
 @dataclass
@@ -27,7 +31,6 @@ class Resultado:
     recusa: bool
     thread_id: str
     iteracao: int = 0
-    extras: dict[str, Any] = field(default_factory=dict)
 
 
 def compilar(checkpointer: Any) -> CompiledStateGraph[Estado, Any, Any, Any]:
@@ -76,6 +79,8 @@ def executar(
         "recursion_limit": 25,
     }
     if retomar:
+        if not app.get_state(config).next:
+            raise NadaParaRetomar(f"nenhum pedido interrompido na thread {identificador}")
         final = app.invoke(None, config)
     else:
         final = app.invoke(estado_inicial(pergunta or ""), config)
