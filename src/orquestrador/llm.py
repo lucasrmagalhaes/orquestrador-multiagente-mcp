@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import re
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -303,22 +304,53 @@ def _exigir_chave(nome: str) -> str:
     return valor
 
 
-def _post_json(url: str, corpo: dict[str, Any], cabecalhos: dict[str, str]) -> dict[str, Any]:
-    dados = json.dumps(corpo).encode("utf-8")
-    pedido = urllib.request.Request(url, data=dados, headers=cabecalhos, method="POST")
+_STATUS_COM_NOVA_TENTATIVA = frozenset({408, 429, 500, 502, 503, 504, 529})
+_ESPERA_MAXIMA = 20.0
+
+
+def tentativas() -> int:
     try:
-        with urllib.request.urlopen(pedido, timeout=60) as resposta:
-            carga = json.loads(resposta.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detalhe = exc.read().decode("utf-8", errors="replace")[:500]
-        raise ProvedorErro(f"HTTP {exc.code}: {detalhe}") from exc
-    except urllib.error.URLError as exc:
-        raise ProvedorErro(str(exc.reason)) from exc
-    except json.JSONDecodeError as exc:
-        raise ProvedorErro("o provedor não devolveu JSON") from exc
-    if not isinstance(carga, dict):
-        raise ProvedorErro("o provedor devolveu um JSON que não é objeto")
-    return carga
+        return max(int(os.environ.get("LLM_TENTATIVAS", "3")), 1)
+    except ValueError:
+        return 3
+
+
+def _espera(tentativa: int, retry_after: str | None) -> float:
+    """Segundos até a próxima tentativa: o Retry-After do provedor ou 0,5 s dobrando."""
+    try:
+        pedido = float(retry_after) if retry_after else 0.0
+    except ValueError:
+        pedido = 0.0
+    return min(max(pedido, 0.5 * (1 << (tentativa - 1))), _ESPERA_MAXIMA)
+
+
+def _post_json(url: str, corpo: dict[str, Any], cabecalhos: dict[str, str]) -> dict[str, Any]:
+    """POST com nova tentativa em limite de taxa, erro 5xx e falha de rede."""
+    dados = json.dumps(corpo).encode("utf-8")
+    total = tentativas()
+    for tentativa in range(1, total + 1):
+        pedido = urllib.request.Request(url, data=dados, headers=cabecalhos, method="POST")
+        try:
+            with urllib.request.urlopen(pedido, timeout=60) as resposta:
+                carga = json.loads(resposta.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code in _STATUS_COM_NOVA_TENTATIVA and tentativa < total:
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                time.sleep(_espera(tentativa, retry_after))
+                continue
+            detalhe = exc.read().decode("utf-8", errors="replace")[:500]
+            raise ProvedorErro(f"HTTP {exc.code}: {detalhe}") from exc
+        except urllib.error.URLError as exc:
+            if tentativa < total:
+                time.sleep(_espera(tentativa, None))
+                continue
+            raise ProvedorErro(str(exc.reason)) from exc
+        except json.JSONDecodeError as exc:
+            raise ProvedorErro("o provedor não devolveu JSON") from exc
+        if not isinstance(carga, dict):
+            raise ProvedorErro("o provedor devolveu um JSON que não é objeto")
+        return carga
+    raise ProvedorErro("nenhuma tentativa foi feita")  # pragma: no cover
 
 
 def _texto_da_resposta(carga: dict[str, Any], *caminho: str | int) -> str:

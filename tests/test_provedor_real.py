@@ -215,6 +215,7 @@ def test_resposta_fora_do_formato_vira_erro_do_provedor(monkeypatch, carga):
 def test_erros_de_rede_viram_erro_do_provedor(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "teste")
+    monkeypatch.setenv("LLM_TENTATIVAS", "1")
 
     def http_429(pedido, timeout=0):
         raise urllib.error.HTTPError(pedido.full_url, 429, "x", None, io.BytesIO(b"limite"))
@@ -253,3 +254,64 @@ def test_sem_chave_o_erro_diz_qual_variavel_falta(monkeypatch, variavel, provedo
     monkeypatch.setenv("LLM_PROVIDER", provedor_nome)
     with pytest.raises(llm.ChaveAusente, match=variavel):
         llm.completar("s", "u")
+
+
+@pytest.fixture
+def esperas(monkeypatch):
+    registradas = []
+    monkeypatch.setattr(llm.time, "sleep", registradas.append)
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "teste")
+    return registradas
+
+
+def _roteiro(monkeypatch, *passos):
+    fila = list(passos)
+    feitas = []
+
+    def falso_urlopen(pedido, timeout=0):
+        feitas.append(pedido.full_url)
+        passo = fila.pop(0)
+        if isinstance(passo, Exception):
+            raise passo
+        return _resposta_http(passo)
+
+    monkeypatch.setattr("urllib.request.urlopen", falso_urlopen)
+    return feitas
+
+
+def _erro_http(status, cabecalhos=None):
+    return urllib.error.HTTPError("http://x", status, "x", cabecalhos or {}, io.BytesIO(b"corpo"))
+
+
+def test_limite_de_taxa_e_erro_5xx_sao_tentados_de_novo(monkeypatch, esperas):
+    ok = {"choices": [{"message": {"content": "oi"}}]}
+    feitas = _roteiro(monkeypatch, _erro_http(429, {"Retry-After": "3"}), _erro_http(503), ok)
+    assert llm.completar("s", "u") == "oi"
+    assert len(feitas) == 3
+    assert esperas == [3.0, 1.0]
+
+
+def test_falha_de_rede_e_tentada_de_novo_e_desiste_no_limite(monkeypatch, esperas):
+    feitas = _roteiro(monkeypatch, *[urllib.error.URLError("sem rota")] * 3)
+    with pytest.raises(llm.ProvedorErro, match="sem rota"):
+        llm.completar("s", "u")
+    assert len(feitas) == 3
+    assert esperas == [0.5, 1.0]
+
+
+def test_erro_do_cliente_nao_e_tentado_de_novo(monkeypatch, esperas):
+    feitas = _roteiro(monkeypatch, _erro_http(401))
+    with pytest.raises(llm.ProvedorErro, match="HTTP 401"):
+        llm.completar("s", "u")
+    assert len(feitas) == 1
+    assert esperas == []
+
+
+def test_espera_respeita_teto_e_ignora_retry_after_invalido(monkeypatch):
+    assert llm._espera(1, "9999") == 20.0
+    assert llm._espera(2, "amanhã") == 1.0
+    monkeypatch.setenv("LLM_TENTATIVAS", "0")
+    assert llm.tentativas() == 1
+    monkeypatch.setenv("LLM_TENTATIVAS", "muitas")
+    assert llm.tentativas() == 3
