@@ -91,10 +91,24 @@ class IndiceNotas:
 
     @classmethod
     def carregar(cls, pasta: Path) -> IndiceNotas:
+        """Monta o índice da pasta. Reaproveita o último enquanto os arquivos não mudarem."""
+        arquivos = sorted(pasta.glob("*.md")) if pasta.exists() else []
+        assinatura = tuple(
+            (str(arquivo), arquivo.stat().st_mtime_ns, arquivo.stat().st_size)
+            for arquivo in arquivos
+        )
+        em_cache = _CACHE.get(str(pasta))
+        if em_cache is not None and em_cache[0] == assinatura:
+            return em_cache[1]
+        indice = cls._montar(arquivos)
+        _CACHE[str(pasta)] = (assinatura, indice)
+        return indice
+
+    @classmethod
+    def _montar(cls, arquivos: list[Path]) -> IndiceNotas:
         brutos: list[tuple[str, str]] = []
-        if pasta.exists():
-            for arquivo in sorted(pasta.glob("*.md")):
-                brutos.extend(_fatiar(arquivo.read_text(encoding="utf-8"), arquivo.name))
+        for arquivo in arquivos:
+            brutos.extend(_fatiar(arquivo.read_text(encoding="utf-8"), arquivo.name))
         documentos = [(fonte, texto, tokenizar(texto)) for fonte, texto in brutos]
         df: Counter[str] = Counter()
         for _, _, tokens in documentos:
@@ -104,13 +118,18 @@ class IndiceNotas:
         trechos = [Trecho(fonte, texto, _vetor(tokens, idf)) for fonte, texto, tokens in documentos]
         return cls(trechos, idf)
 
-    def buscar(self, consulta: str, k: int = 3) -> list[Trecho]:
-        if not self.trechos:
-            return []
+    def pontuar(self, consulta: str) -> list[float]:
+        """Cosseno TF-IDF entre a consulta e cada trecho, na ordem de `self.trechos`."""
         consulta_vetor = _vetor(tokenizar(consulta), self._idf)
-        ordenados = sorted(
-            self.trechos,
-            key=lambda trecho: _cosseno(consulta_vetor, trecho.vetor),
-            reverse=True,
-        )
-        return [trecho for trecho in ordenados if _cosseno(consulta_vetor, trecho.vetor) > 0][:k]
+        return [_cosseno(consulta_vetor, trecho.vetor) for trecho in self.trechos]
+
+    def buscar(self, consulta: str, k: int = 3) -> list[Trecho]:
+        """Os k trechos mais parecidos com a consulta. Trecho sem termo em comum fica fora."""
+        pontos = self.pontuar(consulta)
+        relevantes = [posicao for posicao, ponto in enumerate(pontos) if ponto > 0]
+        relevantes.sort(key=lambda posicao: pontos[posicao], reverse=True)
+        return [self.trechos[posicao] for posicao in relevantes[:k]]
+
+
+# Uma entrada por pasta: a assinatura dos arquivos e o índice montado com eles.
+_CACHE: dict[str, tuple[tuple[tuple[str, int, int], ...], IndiceNotas]] = {}

@@ -8,7 +8,8 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from orquestrador.caminhos import diretorio_dados
-from orquestrador.rag import IndiceNotas, tokenizar
+from orquestrador.rag import tokenizar
+from orquestrador.recuperacao import buscar_trechos
 
 
 class ArgumentosInvalidos(ValueError):
@@ -52,9 +53,8 @@ def listar_notas() -> str:
 
 
 def buscar_notas(consulta: str) -> str:
-    """Recupera trechos de notas de exemplo por TF-IDF."""
-    indice = IndiceNotas.carregar(diretorio_dados() / "notas")
-    trechos = indice.buscar(consulta, k=3)
+    """Recupera os trechos das notas de exemplo mais próximos da consulta."""
+    trechos = buscar_trechos(diretorio_dados() / "notas", consulta, k=3)
     if not trechos:
         return "Nenhum trecho relevante nas notas de exemplo."
     blocos = [f"Fonte: {trecho.fonte}\n{trecho.texto}" for trecho in trechos]

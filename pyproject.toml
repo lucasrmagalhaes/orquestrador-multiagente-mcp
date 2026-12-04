@@ -15,6 +15,8 @@ dependencies = [
 dev = ["pytest>=8.0,<10", "pytest-cov>=6,<8", "ruff>=0.17,<0.18", "mypy>=1.19,<3"]
 # tracing.py usa cliente.trace(), que só existe na série 2 do SDK.
 langfuse = ["langfuse>=2.0,<3"]
+# Recuperador denso local, em CPU. Baixa o modelo (cerca de 220 MB) no primeiro uso.
+embeddings = ["fastembed>=0.7,<1"]
 
 [project.scripts]
 orquestrador = "orquestrador.cli:main"
@@ -27,7 +29,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-orquestrador = ["dados_exemplo/**/*", "dados_avaliacao/*"]
+orquestrador = ["dados_exemplo/**/*", "dados_avaliacao/**/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
@@ -58,9 +60,9 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["src", "mcp_servers"]
+files = ["src", "mcp_servers", "scripts"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["langfuse"]
+module = ["langfuse", "fastembed"]
 ignore_missing_imports = true

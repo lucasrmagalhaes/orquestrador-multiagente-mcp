@@ -38,6 +38,10 @@ _AMBIENTE_REPASSADO = (
     "VIRTUAL_ENV",
     "ORQUESTRADOR_DATA",
     "ORQUESTRADOR_RAIZ",
+    "ORQUESTRADOR_RETRIEVER",
+    "ORQUESTRADOR_EMBEDDINGS_MODELO",
+    "FASTEMBED_CACHE_PATH",
+    "HF_HOME",
 )
 
 
@@ -67,7 +71,11 @@ def chamar(agente: str, nome: str, argumentos: dict[str, str]) -> str:
         raise FerramentaIndisponivel(str(exc)) from exc
     modo = modo_mcp()
     if modo == "processo":
-        return FERRAMENTAS[nome](**validos)
+        try:
+            return FERRAMENTAS[nome](**validos)
+        except Exception as exc:
+            # No stdio o servidor MCP devolve o erro como resultado. Aqui o efeito é o mesmo.
+            raise FerramentaIndisponivel(f"{nome} falhou: {exc}") from exc
     if modo == "stdio":
         return _gerente.chamar(agente, nome, validos)
     raise FerramentaIndisponivel(f"modo MCP desconhecido: {modo}")

@@ -69,3 +69,13 @@ def test_modulo_executavel(monkeypatch, capsys):
     with pytest.raises(SystemExit) as saida:
         runpy.run_module("orquestrador", run_name="__main__")
     assert saida.value.code == 0
+
+
+def test_avaliar_rag_sem_o_extra_mede_so_o_tfidf(capsys, monkeypatch):
+    monkeypatch.setattr("orquestrador.recuperacao.embeddings_disponiveis", lambda: False)
+    assert cli.main(["avaliar-rag"]) == 0
+    saida = capsys.readouterr().out
+    assert "Corpus: 12 documentos, 48 trechos." in saida
+    assert "| tfidf | lexical | 18 |" in saida
+    assert "| embeddings |" not in saida
+    assert 'Sem o extra "embeddings"' in saida

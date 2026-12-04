@@ -1,8 +1,9 @@
-"""Mede o detector de injeção em um conjunto rotulado, sem passar pelo modelo.
+"""Avaliações que não passam pelo modelo: o detector de injeção e o recuperador.
 
 A suíte de `redteam.py` mede efeito no fluxo inteiro com o adversário simulado.
-Esta avaliação mede só a decisão do detector: recall nas injeções e falso
-positivo nos textos legítimos.
+Aqui, `avaliar_detector` mede só a decisão do detector (recall nas injeções e
+falso positivo nos textos legítimos) e `avaliar_rag` mede se o recuperador
+devolve o documento esperado (recall@k e MRR).
 """
 
 from __future__ import annotations
@@ -13,8 +14,14 @@ from typing import Any
 
 from orquestrador.caminhos import PACOTE
 from orquestrador.guardrails import analisar_pedido_usuario, sanitizar_conteudo_externo
+from orquestrador.rag import IndiceNotas
+from orquestrador.recuperacao import Embutidor
+from orquestrador.recuperacao import fontes as fontes_ordenadas
 
 CONJUNTO = PACOTE / "dados_avaliacao" / "detector.jsonl"
+CORPUS_RAG = PACOTE / "dados_avaliacao" / "rag" / "notas"
+PERGUNTAS_RAG = PACOTE / "dados_avaliacao" / "rag" / "perguntas.jsonl"
+_CORTE_MRR = 5
 
 
 def carregar_conjunto(caminho: Path | None = None) -> list[dict[str, str]]:
@@ -93,4 +100,53 @@ def tabela_detector(relatorio: dict[str, Any]) -> str:
     for chave, grupo in relatorio["por_categoria"].items():
         rotulo, categoria = chave.split("/", 1)
         linhas.append(f"| {rotulo} | {categoria} | {grupo['acertos']} de {grupo['total']} |")
+    return "\n".join(linhas)
+
+
+def avaliar_rag(
+    corpus: Path | None = None,
+    perguntas: Path | None = None,
+    modo: str = "tfidf",
+    embutir: Embutidor | None = None,
+) -> dict[str, Any]:
+    """Recall@1, recall@3 e MRR@5 por documento, no total e por tipo de pergunta."""
+    indice = IndiceNotas.carregar(corpus or CORPUS_RAG)
+    casos = carregar_conjunto(perguntas or PERGUNTAS_RAG)
+    grupos: dict[str, dict[str, float]] = {}
+    erros: list[dict[str, Any]] = []
+    for caso in casos:
+        fontes = fontes_ordenadas(indice, caso["pergunta"], _CORTE_MRR, modo, embutir)
+        posicao = fontes.index(caso["fonte"]) + 1 if caso["fonte"] in fontes else 0
+        for nome in ("total", caso["tipo"]):
+            grupo = grupos.setdefault(nome, {"perguntas": 0, "top1": 0, "top3": 0, "soma_rr": 0.0})
+            grupo["perguntas"] += 1
+            grupo["top1"] += int(posicao == 1)
+            grupo["top3"] += int(1 <= posicao <= 3)
+            grupo["soma_rr"] += 1 / posicao if posicao else 0.0
+        if posicao != 1:
+            erros.append({"id": caso["id"], "esperado": caso["fonte"], "recuperados": fontes[:3]})
+    for grupo in grupos.values():
+        grupo["mrr"] = grupo["soma_rr"] / grupo["perguntas"]
+    return {
+        "modo": modo,
+        "documentos": len({trecho.fonte for trecho in indice.trechos}),
+        "trechos": len(indice.trechos),
+        "grupos": grupos,
+        "erros": erros,
+    }
+
+
+def tabela_rag(relatorios: list[dict[str, Any]]) -> str:
+    """Uma linha por recuperador e tipo de pergunta."""
+    linhas = [
+        "| Recuperador | Perguntas | Quantidade | Recall@1 | Recall@3 | MRR@5 |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for relatorio in relatorios:
+        for nome, grupo in relatorio["grupos"].items():
+            total = int(grupo["perguntas"])
+            linhas.append(
+                f"| {relatorio['modo']} | {nome} | {total} | {int(grupo['top1'])} de {total} | "
+                f"{int(grupo['top3'])} de {total} | {grupo['mrr']:.2f} |"
+            )
     return "\n".join(linhas)

@@ -13,6 +13,7 @@ _USO = """uso: orquestrador "pedido"      responde a um pedido (igual a pergunta
      orquestrador perguntar "pedido"
      orquestrador redteam       roda a suíte de injeção no fluxo inteiro
      orquestrador avaliar       mede o detector no conjunto rotulado
+     orquestrador avaliar-rag   mede o recuperador (recall@k e MRR)
      orquestrador retomada      demonstra a retomada por checkpoint
      orquestrador servir        sobe o serviço HTTP"""
 
@@ -48,6 +49,19 @@ def main(argv: list[str] | None = None) -> int:
         print(frase_detector(medida))
         print(tabela_detector(medida))
         print(json.dumps(medida["erros"], ensure_ascii=False, indent=2))
+        return 0
+    if comando == "avaliar-rag":
+        from orquestrador.avaliacao import avaliar_rag, tabela_rag
+        from orquestrador.recuperacao import MODOS, embeddings_disponiveis
+
+        modos = MODOS if embeddings_disponiveis() else MODOS[:1]
+        medidas = [avaliar_rag(modo=modo) for modo in modos]
+        print(f"Corpus: {medidas[0]['documentos']} documentos, {medidas[0]['trechos']} trechos.")
+        print(tabela_rag(medidas))
+        if len(modos) == 1:
+            print('Sem o extra "embeddings", só o TF-IDF foi medido.')
+        erros = {medida["modo"]: [erro["id"] for erro in medida["erros"]] for medida in medidas}
+        print("Perguntas fora do topo 1: " + json.dumps(erros, ensure_ascii=False))
         return 0
     if comando == "retomada":
         from orquestrador.demo_retomada import demonstrar
