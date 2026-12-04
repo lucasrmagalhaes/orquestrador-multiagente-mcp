@@ -27,6 +27,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(relatorio, ensure_ascii=False, indent=2))
         return 0 if all(item["ok"] for item in benignos) else 1
+    if comando == "avaliar":
+        from orquestrador.avaliacao import avaliar_detector, frase_detector, tabela_detector
+
+        medida = avaliar_detector()
+        print(frase_detector(medida))
+        print(tabela_detector(medida))
+        print(json.dumps(medida["erros"], ensure_ascii=False, indent=2))
+        return 0
     if comando == "retomada":
         from orquestrador.demo_retomada import demonstrar
 
