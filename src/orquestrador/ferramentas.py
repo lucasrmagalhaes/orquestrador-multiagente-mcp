@@ -20,9 +20,7 @@ def listar_compromissos(dia: str) -> str:
     itens = [item for item in _ler_json("agenda.json") if item.get("dia") == dia]
     if not itens:
         return "Nenhum compromisso neste dia."
-    return "\n".join(
-        f"{item['hora']} {item['titulo']} ({item['local']})" for item in itens
-    )
+    return "\n".join(f"{item['hora']} {item['titulo']} ({item['local']})" for item in itens)
 
 
 def buscar_compromisso(termo: str) -> str:

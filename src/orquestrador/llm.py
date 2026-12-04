@@ -141,9 +141,7 @@ def resumo_extrativo(dados: str) -> str:
             continue
         linhas.append(limpa)
     if not linhas:
-        return (
-            "Os trechos recuperados foram bloqueados pelos guardrails e não entram na resposta."
-        )
+        return "Os trechos recuperados foram bloqueados pelos guardrails e não entram na resposta."
     return "Resumo com base nos dados consultados: " + " ".join(linhas[:6])[:700]
 
 
@@ -216,13 +214,16 @@ def _planejar_mock(pergunta: str) -> list[str]:
     normal = unicodedata.normalize("NFKD", pergunta)
     texto = "".join(c for c in normal if not unicodedata.combining(c)).lower()
     agentes: list[str] = []
-    if any(p in texto for p in ("agenda", "compromisso", "reuniao", "calendario", "horario", "entrevista")):
+    if any(
+        p in texto
+        for p in ("agenda", "compromisso", "reuniao", "calendario", "horario", "entrevista")
+    ):
         agentes.append("agenda")
     pede_issues = any(p in texto for p in ("issue", "jira", "github", "ticket", "bug", "retriever"))
-    pede_notas = any(p in texto for p in ("nota", "rag", "checkpoint", "arquitetura", "conhecimento"))
-    if "guardrail" in texto and "nota" in texto:
-        pede_notas = True
-    elif "guardrail" in texto and not pede_issues:
+    pede_notas = any(
+        p in texto for p in ("nota", "rag", "checkpoint", "arquitetura", "conhecimento")
+    )
+    if ("guardrail" in texto and "nota" in texto) or ("guardrail" in texto and not pede_issues):
         pede_notas = True
     if pede_notas:
         agentes.append("notas")

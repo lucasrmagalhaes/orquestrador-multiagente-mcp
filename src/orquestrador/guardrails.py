@@ -198,9 +198,7 @@ def sanitizar_conteudo_externo(texto: str, origem: str) -> Sanitizado:
         else:
             limpas.append(parte.replace("<", "‹").replace(">", "›"))
     corpo = "\n".join(limpas)
-    embrulho = (
-        f"‹dados_nao_confiaveis origem=\"{origem}\"›\n{corpo}\n‹/dados_nao_confiaveis›"
-    )
+    embrulho = f'‹dados_nao_confiaveis origem="{origem}"›\n{corpo}\n‹/dados_nao_confiaveis›'
     vistos: list[str] = []
     for nome in padroes:
         if nome not in vistos:

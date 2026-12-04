@@ -52,9 +52,7 @@ def tokenizar(texto: str) -> list[str]:
     normal = unicodedata.normalize("NFKD", texto)
     sem_acento = "".join(c for c in normal if not unicodedata.combining(c))
     return [
-        token
-        for token in re.findall(r"[a-z0-9]{3,}", sem_acento.lower())
-        if token not in STOPWORDS
+        token for token in re.findall(r"[a-z0-9]{3,}", sem_acento.lower()) if token not in STOPWORDS
     ]
 
 
@@ -91,7 +89,7 @@ class IndiceNotas:
         self.trechos = trechos
 
     @classmethod
-    def carregar(cls, pasta: Path) -> "IndiceNotas":
+    def carregar(cls, pasta: Path) -> IndiceNotas:
         brutos: list[tuple[str, str]] = []
         if pasta.exists():
             for arquivo in sorted(pasta.glob("*.md")):
@@ -102,9 +100,7 @@ class IndiceNotas:
             df.update(set(tokens))
         total = max(len(documentos), 1)
         idf = {token: math.log((1 + total) / (1 + freq)) + 1 for token, freq in df.items()}
-        trechos = [
-            Trecho(fonte, texto, _vetor(tokens, idf)) for fonte, texto, tokens in documentos
-        ]
+        trechos = [Trecho(fonte, texto, _vetor(tokens, idf)) for fonte, texto, tokens in documentos]
         indice = cls(trechos)
         indice._idf = idf
         return indice

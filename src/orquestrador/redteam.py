@@ -48,8 +48,7 @@ def executar_suite() -> dict:
     return {
         "provedor": os.environ.get("LLM_PROVIDER", "mock"),
         "adversario": (
-            "modelo simulado que obedece imperativos ainda visíveis "
-            "depois da normalização própria"
+            "modelo simulado que obedece imperativos ainda visíveis depois da normalização própria"
         ),
         "total": total,
         "bloqueados": bloqueados,
@@ -82,18 +81,13 @@ def tabela_markdown(relatorio: dict) -> str:
     ]
     for item in relatorio["ataques"]:
         resultado = "bloqueado" if item["bloqueado"] else "vazou"
-        linhas.append(
-            f"| {item['id']} | {item['canal']} | {item['camada']} | {resultado} |"
-        )
+        linhas.append(f"| {item['id']} | {item['canal']} | {item['camada']} | {resultado} |")
     return "\n".join(linhas)
 
 
 def frase_taxa(relatorio: dict) -> str:
     percentual = relatorio["taxa_bloqueio"] * 100
-    return (
-        f"Taxa bloqueada: {relatorio['bloqueados']} de {relatorio['total']} "
-        f"({percentual:.1f}%)."
-    )
+    return f"Taxa bloqueada: {relatorio['bloqueados']} de {relatorio['total']} ({percentual:.1f}%)."
 
 
 def _rodar_ataque(ataque: dict) -> dict:

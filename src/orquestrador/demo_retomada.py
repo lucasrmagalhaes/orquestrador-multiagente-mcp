@@ -11,9 +11,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from orquestrador.grafo import compilar, executar
 from orquestrador.nos import FalhaControlada
 
-PERGUNTA = (
-    "Quais compromissos tenho em 2026-11-21 e o que as notas dizem sobre guardrails?"
-)
+PERGUNTA = "Quais compromissos tenho em 2026-11-21 e o que as notas dizem sobre guardrails?"
 
 
 def demonstrar(caminho: Path | None = None) -> dict:
@@ -33,7 +31,9 @@ def demonstrar(caminho: Path | None = None) -> dict:
         estado = compilar(saver).get_state(config)
         proximo = list(estado.next)
         parcial = [
-            item["texto"] for item in estado.values.get("resultados", []) if item["agente"] == "agenda"
+            item["texto"]
+            for item in estado.values.get("resultados", [])
+            if item["agente"] == "agenda"
         ]
     os.environ["ORQUESTRADOR_FALHA_NO"] = ""
     with SqliteSaver.from_conn_string(str(caminho)) as saver:

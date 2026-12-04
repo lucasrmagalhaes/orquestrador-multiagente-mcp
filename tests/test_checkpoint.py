@@ -9,9 +9,7 @@ def test_retomada_a_partir_do_sqlite(tmp_path, monkeypatch):
     monkeypatch.setenv("ORQUESTRADOR_FALHA_NO", "notas")
     banco = tmp_path / "ckpt.sqlite"
     thread_id = "teste-retomada"
-    pergunta = (
-        "Quais compromissos tenho em 2026-11-21 e o que as notas dizem sobre guardrails?"
-    )
+    pergunta = "Quais compromissos tenho em 2026-11-21 e o que as notas dizem sobre guardrails?"
     config = {"configurable": {"thread_id": thread_id}}
     with SqliteSaver.from_conn_string(str(banco)) as saver:
         with pytest_raises(FalhaControlada):

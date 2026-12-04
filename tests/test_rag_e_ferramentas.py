@@ -1,5 +1,5 @@
 from orquestrador.caminhos import diretorio_dados
-from orquestrador.ferramentas import buscar_notas, listar_compromissos, listar_issues
+from orquestrador.ferramentas import listar_compromissos, listar_issues
 from orquestrador.rag import IndiceNotas
 
 

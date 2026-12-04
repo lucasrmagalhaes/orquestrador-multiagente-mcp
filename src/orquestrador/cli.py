@@ -13,9 +13,7 @@ def main(argv: list[str] | None = None) -> int:
     configurar_log()
     argumentos = list(sys.argv[1:] if argv is None else argv)
     if not argumentos or argumentos[0] in {"-h", "--help"}:
-        print(
-            "uso: orquestrador \"pedido\" | perguntar \"pedido\" | redteam | retomada | servir"
-        )
+        print('uso: orquestrador "pedido" | perguntar "pedido" | redteam | retomada | servir')
         return 0 if argumentos else 2
     comando = argumentos[0]
     if comando == "redteam":
@@ -41,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if comando == "perguntar":
         if len(argumentos) < 2:
-            print("uso: orquestrador perguntar \"pedido\"", file=sys.stderr)
+            print('uso: orquestrador perguntar "pedido"', file=sys.stderr)
             return 2
         return _perguntar(" ".join(argumentos[1:]))
     return _perguntar(" ".join(argumentos))

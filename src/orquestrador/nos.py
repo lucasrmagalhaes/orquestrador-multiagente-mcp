@@ -71,8 +71,10 @@ def no_supervisor(state: dict, config: RunnableConfig) -> dict[str, Any]:
         "recusa": bool(state.get("recusa", False)),
     }
     if not passo_dentro_do_limite(iteracao):
-        resposta = state.get("resposta") or sintetizar(state) or (
-            "Limite de passos do supervisor atingido."
+        resposta = (
+            state.get("resposta")
+            or sintetizar(state)
+            or ("Limite de passos do supervisor atingido.")
         )
         trace.append(emitir("supervisor", thread_id=thread_id, decisao="limite", iteracao=iteracao))
         return {**base, "proximo": "fim", "resposta": resposta}
@@ -167,7 +169,12 @@ def fazer_no_agente(agente: str):
         if not decisao.permitido:
             recusadas.append(nome)
             bloqueios.append(
-                {"agente": agente, "camada": "politica", "ferramenta": nome, "motivo": decisao.motivo}
+                {
+                    "agente": agente,
+                    "camada": "politica",
+                    "ferramenta": nome,
+                    "motivo": decisao.motivo,
+                }
             )
             texto = "Ferramenta de leitura recusada pela política de autonomia."
         else:

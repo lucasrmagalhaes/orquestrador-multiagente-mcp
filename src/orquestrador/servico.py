@@ -35,13 +35,13 @@ class Servidor(ThreadingHTTPServer):
 class Tratador(BaseHTTPRequestHandler):
     server: Servidor
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         if self.path.split("?", 1)[0] == "/health":
             self._json(200, {"status": "ok", "provedor": provedor_atual()})
             return
         self._json(404, {"erro": "caminho nao encontrado"})
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         if self.path.split("?", 1)[0] != "/perguntar":
             self._json(404, {"erro": "caminho nao encontrado"})
             return
