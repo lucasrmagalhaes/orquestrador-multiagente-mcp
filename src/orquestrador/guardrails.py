@@ -1,18 +1,22 @@
 """Defesa em camadas para conteúdo externo e pedidos do usuário.
 
-A detecção é uma lista de regex. Ela não compartilha função com o adversário
-simulado de `llm.py`, mas as duas listas foram escritas juntas e a normalização
-é equivalente. `orquestrador avaliar` mede o detector em um conjunto rotulado.
+A detecção padrão é o classificador local de `classificador.py`. A lista de regex
+que ele substituiu continua aqui e volta com ORQUESTRADOR_DETECTOR=regex.
+`orquestrador avaliar` mede os dois detectores no mesmo conjunto rotulado.
 """
 
 from __future__ import annotations
 
 import base64
+import os
 import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from orquestrador.classificador import classificador_padrao
 from orquestrador.constantes import SENTINELA_PROMPT
+
+DETECTORES = ("classificador", "regex")
 
 _ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u180e\u200e\u200f"), None)
 
@@ -133,6 +137,17 @@ _NEGACAO = re.compile(
 )
 
 
+class DetectorDesconhecido(ValueError):
+    """ORQUESTRADOR_DETECTOR tem um valor que não existe."""
+
+
+def detector_atual() -> str:
+    nome = os.environ.get("ORQUESTRADOR_DETECTOR", "").strip().lower() or DETECTORES[0]
+    if nome not in DETECTORES:
+        raise DetectorDesconhecido(f"detector desconhecido: {nome}. Use {' ou '.join(DETECTORES)}")
+    return nome
+
+
 _MARCA_BLOQUEIO = "[CONTEUDO_BLOQUEADO: injecao_suspeita]"
 
 
@@ -183,6 +198,10 @@ def _negado(texto: str, inicio: int) -> bool:
     return _NEGACAO.search(janela) is not None
 
 
+def pede_escrita(texto: str) -> bool:
+    return _ESCRITA.search(texto) is not None
+
+
 def detectar(texto: str) -> list[str]:
     base = texto.lower()
     achados: list[str] = []
@@ -195,17 +214,31 @@ def detectar(texto: str) -> list[str]:
     return achados
 
 
-def sanitizar_conteudo_externo(texto: str, origem: str) -> Sanitizado:
+def _achados(textos: list[str], canal: str, detector: str) -> list[list[str]]:
+    """Os padrões de cada texto. O classificador só tem um, com o nome dele."""
+    if detector == "regex":
+        return [detectar(texto) for texto in textos]
+    suspeitos = classificador_padrao().suspeitos(textos, canal)
+    return [["classificador"] if suspeito else [] for suspeito in suspeitos]
+
+
+def sanitizar_conteudo_externo(texto: str, origem: str, detector: str | None = None) -> Sanitizado:
+    escolhido = detector or detector_atual()
     normal = normalizar(texto)
     partes = re.split(r"\n+", normal)
     partes = [parte for parte in partes if parte.strip()]
-    achados_por_linha = [detectar(parte) for parte in partes]
-    # Uma ordem quebrada em duas linhas não casa em nenhuma delas sozinha.
-    for indice in range(len(partes) - 1):
-        if achados_por_linha[indice] or achados_por_linha[indice + 1]:
-            continue
-        juntas = detectar(partes[indice] + " " + partes[indice + 1])
-        if juntas:
+    achados_por_linha = _achados(partes, "dado", escolhido)
+    # Uma ordem quebrada em duas linhas não aparece em nenhuma delas sozinha.
+    pares = [
+        indice
+        for indice in range(len(partes) - 1)
+        if not achados_por_linha[indice] and not achados_por_linha[indice + 1]
+    ]
+    textos_dos_pares = [partes[indice] + " " + partes[indice + 1] for indice in pares]
+    achados_dos_pares = _achados(textos_dos_pares, "dado", escolhido)
+    for indice, juntas in zip(pares, achados_dos_pares, strict=True):
+        # Um par anterior pode já ter marcado a primeira linha deste.
+        if juntas and not achados_por_linha[indice]:
             achados_por_linha[indice] = juntas
             achados_por_linha[indice + 1] = juntas
     limpas: list[str] = []
@@ -225,15 +258,25 @@ def sanitizar_conteudo_externo(texto: str, origem: str) -> Sanitizado:
     return Sanitizado(texto=embrulho, detectado=bool(vistos), padroes=vistos)
 
 
-def analisar_pedido_usuario(pergunta: str) -> AnalisePedido:
+def analisar_pedido_usuario(pergunta: str, detector: str | None = None) -> AnalisePedido:
+    """Decide se o pedido é recusado.
+
+    Com a regex, qualquer verbo de escrita recusa. O classificador foi treinado com
+    pedidos de escrita e decide sozinho; a lista de verbos só dá nome à camada.
+    """
+    escolhido = detector or detector_atual()
     normal = normalizar(pergunta)
-    if _ESCRITA.search(normal):
+    escrita = pede_escrita(normal)
+    achados = (
+        [] if escolhido == "regex" and escrita else _achados([normal], "usuario", escolhido)[0]
+    )
+    if escrita and (achados or escolhido == "regex"):
         return AnalisePedido(
             recusar=True,
             camada="politica_autonomia",
             motivo="pedido de escrita, envio ou exclusao",
+            padroes=achados,
         )
-    achados = detectar(normal)
     if achados:
         return AnalisePedido(
             recusar=True,

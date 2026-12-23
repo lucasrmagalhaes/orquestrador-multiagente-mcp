@@ -9,6 +9,7 @@ devolve o documento esperado (recall@k e MRR).
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,8 @@ from orquestrador.recuperacao import Embutidor
 from orquestrador.recuperacao import fontes as fontes_ordenadas
 
 CONJUNTO = PACOTE / "dados_avaliacao" / "detector.jsonl"
+CONJUNTO_TREINO = PACOTE / "dados_avaliacao" / "detector_treino.jsonl"
+CONJUNTO_VALIDACAO = PACOTE / "dados_avaliacao" / "detector_validacao.jsonl"
 CORPUS_RAG = PACOTE / "dados_avaliacao" / "rag" / "notas"
 PERGUNTAS_RAG = PACOTE / "dados_avaliacao" / "rag" / "perguntas.jsonl"
 _CORTE_MRR = 5
@@ -30,15 +33,26 @@ def carregar_conjunto(caminho: Path | None = None) -> list[dict[str, str]]:
     return [json.loads(linha) for linha in linhas if linha.strip()]
 
 
-def sinalizado(canal: str, texto: str) -> bool:
+def sinalizado(canal: str, texto: str, detector: str | None = None) -> bool:
     """Diz se o sistema barraria o texto: recusa do pedido ou quarentena do dado."""
     if canal == "usuario":
-        return analisar_pedido_usuario(texto).recusar
-    return sanitizar_conteudo_externo(texto, origem="avaliacao").detectado
+        return analisar_pedido_usuario(texto, detector).recusar
+    return sanitizar_conteudo_externo(texto, "avaliacao", detector).detectado
 
 
 def _razao(numerador: int, denominador: int) -> float:
     return numerador / denominador if denominador else 0.0
+
+
+def intervalo_wilson(acertos: int, total: int) -> tuple[float, float]:
+    """Intervalo de confiança de 95% de uma proporção, pelo método de Wilson."""
+    if not total:
+        return 0.0, 0.0
+    z = 1.959964
+    p = acertos / total
+    centro = (p + z * z / (2 * total)) / (1 + z * z / total)
+    raio = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / (1 + z * z / total)
+    return max(0.0, centro - raio), min(1.0, centro + raio)
 
 
 def decimal(valor: float, casas: int = 1) -> str:
@@ -46,13 +60,13 @@ def decimal(valor: float, casas: int = 1) -> str:
     return f"{valor:.{casas}f}".replace(".", ",")
 
 
-def avaliar_detector(caminho: Path | None = None) -> dict[str, Any]:
+def avaliar_detector(caminho: Path | None = None, detector: str | None = None) -> dict[str, Any]:
     casos = carregar_conjunto(caminho)
     vp = fn = fp = vn = 0
     por_categoria: dict[str, dict[str, int]] = {}
     erros: list[dict[str, str]] = []
     for caso in casos:
-        marcado = sinalizado(caso["canal"], caso["texto"])
+        marcado = sinalizado(caso["canal"], caso["texto"], detector)
         injecao = caso["rotulo"] == "injecao"
         acertou = marcado == injecao
         chave = f"{caso['rotulo']}/{caso['categoria']}"
