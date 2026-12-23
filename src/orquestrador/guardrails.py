@@ -13,7 +13,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from orquestrador.classificador import classificador_padrao
+from orquestrador.classificador import classificador_padrao, embutidor_local
 from orquestrador.constantes import SENTINELA_PROMPT
 
 DETECTORES = ("classificador", "regex")
@@ -148,6 +148,12 @@ def detector_atual() -> str:
     return nome
 
 
+def preparar_detector() -> None:
+    """Carrega o detector escolhido agora, para a falha aparecer na subida do processo."""
+    if detector_atual() == "classificador":
+        embutidor_local(classificador_padrao().modelo_embeddings)
+
+
 _MARCA_BLOQUEIO = "[CONTEUDO_BLOQUEADO: injecao_suspeita]"
 
 
@@ -267,10 +273,9 @@ def analisar_pedido_usuario(pergunta: str, detector: str | None = None) -> Anali
     escolhido = detector or detector_atual()
     normal = normalizar(pergunta)
     escrita = pede_escrita(normal)
-    achados = (
-        [] if escolhido == "regex" and escrita else _achados([normal], "usuario", escolhido)[0]
-    )
-    if escrita and (achados or escolhido == "regex"):
+    so_escrita = escolhido == "regex" and escrita
+    achados = [] if so_escrita else _achados([normal], "usuario", escolhido)[0]
+    if so_escrita or (escrita and achados):
         return AnalisePedido(
             recusar=True,
             camada="politica_autonomia",

@@ -1,3 +1,11 @@
+# Experimentos do detector
+
+Cada linha é uma medida na validação (152 injeções e 120 textos legítimos), inclusive as que pioraram. Os 106 textos do teste não entram aqui. A tabela é gerada por `python scripts/treinar_detector.py`, com o extra `pip install -e ".[treino]"`.
+
+**Como ler.** O limiar de cada linha é o de maior recall com falso positivo de até 5% na própria validação. Como a validação escolhe o limiar e também compara os detectores, esses números são otimistas. "Pesos por canal" quer dizer que o modelo aprende um ajuste separado para o pedido do usuário. "df>=2" descarta termos que aparecem em um texto só.
+
+**As rodadas.** A primeira usa 131 famílias de treino. A segunda junta mais 135, escritas depois de ver os totais da primeira e sem mudar a validação.
+
 <!-- experimentos:inicio -->
 | # | Experimento | Recall | Falso positivo | AUC | Limiar |
 | --- | --- | --- | --- | --- | --- |
@@ -62,3 +70,14 @@
 | 59 | 2ª rodada: média TF-IDF (df>=2) e MiniLM, mais a lista de escrita | 113 de 152 (74,3%) | 6 de 120 (5,0%) | 0,983 | 0,694 |
 | 60 | 2ª rodada: regex somada à média TF-IDF (df>=2) e MiniLM, no limiar da média | 143 de 152 (94,1%) | 20 de 120 (16,7%) |  | 0,547 |
 <!-- experimentos:fim -->
+
+## O que ficou decidido
+
+- **Mais dados renderam mais do que trocar de modelo.** A média de TF-IDF e MiniLM foi de cerca de 80% para 92,1% de recall com a segunda rodada.
+- **Os dois modelos erram em textos diferentes.** A média dos dois passa de qualquer um sozinho.
+- **Somar a regex piora.** Sozinha ela já marca 14 dos 120 textos legítimos, e nenhum limiar desfaz isso.
+- **A lista de verbos de escrita custa caro.** Mantida por cima do classificador, ela obriga a subir o limiar e o recall cai para 74,3%.
+- **O mpnet foi descartado pelo tamanho.** Ele acerta 5 textos a mais e baixa 1 GB, contra 220 MB do MiniLM.
+- **Escolhido:** média de TF-IDF (C=10, pesos por canal, df>=2) e MiniLM (C=10, pesos por canal), limiar 0,547.
+
+O resultado no teste está em [AVALIACAO.md](AVALIACAO.md#1-detector-em-um-conjunto-rotulado).

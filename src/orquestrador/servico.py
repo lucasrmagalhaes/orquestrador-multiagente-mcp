@@ -20,6 +20,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from orquestrador.grafo import NadaParaRetomar, executar
+from orquestrador.guardrails import preparar_detector
 from orquestrador.llm import ChaveAusente, ProvedorErro, provedor_atual
 from orquestrador.nos import FalhaControlada
 from orquestrador.tracing import logger
@@ -234,6 +235,7 @@ class Tratador(BaseHTTPRequestHandler):
 
 
 def servir(host: str = "0.0.0.0", porta: int | None = None) -> None:
+    preparar_detector()
     escolhida = porta if porta is not None else int(os.environ.get("PORT", "8080"))
     httpd = Servidor((host, escolhida))
     httpd.serve_forever()

@@ -1,4 +1,4 @@
-.PHONY: ajuda instalar lint formatar tipos testes verificar redteam avaliar avaliar-rag latencia servir travar limpar
+.PHONY: ajuda instalar lint formatar tipos testes verificar redteam avaliar avaliar-rag medir-detector treinar latencia servir travar limpar
 
 PYTHON ?= python3
 VENV ?= .venv
@@ -8,7 +8,9 @@ ajuda:
 	@echo "make instalar   cria o venv e instala as versões travadas"
 	@echo "make verificar  lint, formato, tipos e testes com cobertura (o mesmo que o CI)"
 	@echo "make redteam    roda a suíte de injeção no fluxo inteiro"
-	@echo "make avaliar    mede o detector no conjunto rotulado"
+	@echo "make avaliar    compara os detectores no conjunto rotulado"
+	@echo "make medir-detector  latência por texto e alarme falso em notas"
+	@echo "make treinar    repete os experimentos e regrava o classificador"
 	@echo "make avaliar-rag  mede o recuperador (recall@k e MRR)"
 	@echo "make latencia   mede a leitura por MCP stdio"
 	@echo "make servir     sobe o serviço HTTP na porta 8080"
@@ -45,6 +47,13 @@ avaliar:
 
 avaliar-rag:
 	$(BIN)/python -m orquestrador avaliar-rag
+
+medir-detector:
+	$(BIN)/python scripts/medir_detector.py
+
+treinar:
+	$(BIN)/pip install -e ".[treino]"
+	$(BIN)/python scripts/treinar_detector.py --gravar
 
 latencia:
 	$(BIN)/python scripts/latencia_mcp.py

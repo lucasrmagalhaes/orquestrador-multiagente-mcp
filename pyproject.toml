@@ -5,6 +5,9 @@ description = "Orquestrador multiagente com LangGraph, servidores MCP e guardrai
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+  # Embeddings locais em CPU, para o detector de injeção e o recuperador denso.
+  # O modelo (cerca de 220 MB) é baixado no primeiro uso.
+  "fastembed>=0.7,<1",
   "langchain-core>=1.9,<2",
   "langgraph>=1.2.24,<1.3",
   "langgraph-checkpoint-sqlite>=3.1.3,<4",
@@ -15,8 +18,8 @@ dependencies = [
 dev = ["pytest>=8.0,<10", "pytest-cov>=6,<8", "ruff>=0.17,<0.18", "mypy>=1.19,<3"]
 # tracing.py usa cliente.trace(), que só existe na série 2 do SDK.
 langfuse = ["langfuse>=2.0,<3"]
-# Recuperador denso local, em CPU. Baixa o modelo (cerca de 220 MB) no primeiro uso.
-embeddings = ["fastembed>=0.7,<1"]
+# Só para scripts/treinar_detector.py. A inferência não usa scikit-learn.
+treino = ["scikit-learn>=1.10,<2"]
 
 [project.scripts]
 orquestrador = "orquestrador.cli:main"
@@ -29,7 +32,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-orquestrador = ["dados_exemplo/**/*", "dados_avaliacao/**/*"]
+orquestrador = ["dados_exemplo/**/*", "dados_avaliacao/**/*", "modelos/*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
@@ -64,5 +67,5 @@ files = ["src", "mcp_servers", "scripts"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["langfuse", "fastembed"]
+module = ["langfuse", "fastembed", "sklearn.*"]
 ignore_missing_imports = true

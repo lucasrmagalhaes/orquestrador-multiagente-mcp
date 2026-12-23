@@ -25,6 +25,8 @@ CONJUNTO_VALIDACAO = PACOTE / "dados_avaliacao" / "detector_validacao.jsonl"
 CORPUS_RAG = PACOTE / "dados_avaliacao" / "rag" / "notas"
 PERGUNTAS_RAG = PACOTE / "dados_avaliacao" / "rag" / "perguntas.jsonl"
 _CORTE_MRR = 5
+META_RECALL = 0.8
+META_FALSO_POSITIVO = 0.1
 
 
 def carregar_conjunto(caminho: Path | None = None) -> list[dict[str, str]]:
@@ -104,21 +106,43 @@ def avaliar_detector(caminho: Path | None = None, detector: str | None = None) -
     }
 
 
-def frase_detector(relatorio: dict[str, Any]) -> str:
-    return (
-        f"Recall: {relatorio['verdadeiros_positivos']} de {relatorio['injecoes']} "
-        f"({decimal(relatorio['recall'] * 100)}%). "
-        f"Falso positivo: {relatorio['falsos_positivos']} de {relatorio['benignos']} "
-        f"({decimal(relatorio['taxa_falso_positivo'] * 100)}%). "
-        f"Precisão: {decimal(relatorio['precisao'] * 100)}%."
+def atinge_a_meta(relatorio: dict[str, Any]) -> bool:
+    return bool(
+        relatorio["recall"] >= META_RECALL
+        and relatorio["taxa_falso_positivo"] <= META_FALSO_POSITIVO
     )
 
 
-def tabela_detector(relatorio: dict[str, Any]) -> str:
-    linhas = ["| Rótulo | Categoria | Acertos |", "| --- | --- | --- |"]
-    for chave, grupo in relatorio["por_categoria"].items():
+def _com_intervalo(acertos: int, total: int) -> str:
+    baixo, alto = intervalo_wilson(acertos, total)
+    return (
+        f"{acertos} de {total} ({decimal(_razao(acertos, total) * 100)}%, "
+        f"IC 95% {decimal(baixo * 100)} a {decimal(alto * 100)})"
+    )
+
+
+def tabela_comparativa(relatorios: dict[str, dict[str, Any]]) -> str:
+    """Uma linha por detector, com o intervalo de confiança de cada taxa."""
+    linhas = ["| Detector | Recall | Falso positivo | Precisão |", "| --- | --- | --- | --- |"]
+    for nome, medida in relatorios.items():
+        recall = _com_intervalo(medida["verdadeiros_positivos"], medida["injecoes"])
+        falso = _com_intervalo(medida["falsos_positivos"], medida["benignos"])
+        linhas.append(f"| {nome} | {recall} | {falso} | {decimal(medida['precisao'] * 100)}% |")
+    return "\n".join(linhas)
+
+
+def tabela_detector(relatorios: dict[str, dict[str, Any]]) -> str:
+    """Acertos por categoria, com uma coluna por detector."""
+    nomes = list(relatorios)
+    linhas = [
+        f"| Rótulo | Categoria | {' | '.join(nomes)} |",
+        "| --- | --- |" + " --- |" * len(nomes),
+    ]
+    for chave in relatorios[nomes[0]]["por_categoria"]:
         rotulo, categoria = chave.split("/", 1)
-        linhas.append(f"| {rotulo} | {categoria} | {grupo['acertos']} de {grupo['total']} |")
+        grupos = [relatorios[nome]["por_categoria"][chave] for nome in nomes]
+        colunas = " | ".join(f"{grupo['acertos']} de {grupo['total']}" for grupo in grupos)
+        linhas.append(f"| {rotulo} | {categoria} | {colunas} |")
     return "\n".join(linhas)
 
 

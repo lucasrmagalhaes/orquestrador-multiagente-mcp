@@ -13,7 +13,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -93,7 +93,7 @@ def embutidor_local(modelo: str) -> Embutidor:
 
     def embutir(textos: list[str]) -> list[list[float]]:
         # Um por vez: o modelo é quantizado e o vetor mudaria com os vizinhos do lote.
-        vetores: Iterator[Any] = motor.embed(textos, batch_size=1)
+        vetores: Iterable[Any] = motor.embed(textos, batch_size=1)
         return [normalizar_vetor([float(valor) for valor in vetor]) for vetor in vetores]
 
     return embutir

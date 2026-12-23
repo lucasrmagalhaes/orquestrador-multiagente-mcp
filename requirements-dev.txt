@@ -26,21 +26,36 @@ cffi==2.1.1 ; platform_python_implementation != 'PyPy'
     # via cryptography
 charset-normalizer==3.5.3
     # via requests
-click==8.5.1 ; sys_platform != 'emscripten'
-    # via uvicorn
+click==8.5.1
+    # via
+    #   huggingface-hub
+    #   uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
-    # via pytest
+    # via
+    #   loguru
+    #   pytest
+    #   tqdm
 coverage==7.18.0
     # via pytest-cov
 cryptography==51.0.1
     # via pyjwt
 distro==1.9.0
     # via langsmith
+fastembed==0.10.0
+    # via orquestrador-multiagente (pyproject.toml)
+filelock==4.7.0
+    # via huggingface-hub
+flatbuffers==26.12.11
+    # via onnxruntime
+fsspec==2026.9.0
+    # via huggingface-hub
 h11==0.16.0
     # via
     #   httpcore
     #   httpcore2
     #   uvicorn
+hf-xet==1.8.2 ; platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
+    # via huggingface-hub
 httpcore==1.0.9
     # via httpx
 httpcore2==2.18.0 ; sys_platform != 'emscripten'
@@ -51,10 +66,15 @@ httpx==0.29.0
     #   langgraph-sdk
 httpx2==2.18.0
     # via
+    #   huggingface-hub
     #   langsmith
     #   mcp
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
     # via httpx2
+huggingface-hub==2.8.0
+    # via
+    #   fastembed
+    #   tokenizers
 idna==3.21
     # via
     #   anyio
@@ -101,16 +121,30 @@ langsmith==0.16.8
     # via langchain-core
 librt==0.17.0 ; platform_python_implementation != 'PyPy'
     # via mypy
+loguru==0.8.0
+    # via fastembed
 mcp==2.3.0
     # via orquestrador-multiagente (pyproject.toml)
 mcp-types==2.3.0
     # via mcp
+mmh3==5.3.2
+    # via fastembed
 mypy==2.4.1
     # via orquestrador-multiagente (pyproject.toml)
 mypy-extensions==1.2.0
     # via
     #   librt
     #   mypy
+numpy==2.4.6 ; python_full_version < '3.12'
+    # via
+    #   fastembed
+    #   onnxruntime
+numpy==2.5.5 ; python_full_version >= '3.12'
+    # via
+    #   fastembed
+    #   onnxruntime
+onnxruntime==1.32.0
+    # via fastembed
 opentelemetry-api==1.45.3
     # via mcp
 orjson==3.13.0
@@ -121,15 +155,23 @@ ormsgpack==1.13.1
     # via langgraph-checkpoint
 packaging==26.4
     # via
+    #   huggingface-hub
     #   langchain-core
     #   langsmith
+    #   onnxruntime
     #   pytest
 pathspec==1.1.1
     # via mypy
+pillow==13.0.0
+    # via fastembed
 pluggy==1.7.0
     # via
     #   pytest
     #   pytest-cov
+protobuf==7.37.1
+    # via onnxruntime
+py-rust-stemmers==0.1.8
+    # via fastembed
 pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
     # via cffi
 pydantic==2.14.4
@@ -156,13 +198,16 @@ python-multipart==0.0.34
 pywin32==312 ; sys_platform == 'win32'
     # via mcp
 pyyaml==6.0.4
-    # via langchain-core
+    # via
+    #   huggingface-hub
+    #   langchain-core
 referencing==0.37.0
     # via
     #   jsonschema
     #   jsonschema-specifications
 requests==2.34.2
     # via
+    #   fastembed
     #   langsmith
     #   requests-toolbelt
 requests-toolbelt==1.0.0
@@ -185,6 +230,12 @@ starlette==1.10.0
     #   sse-starlette
 tenacity==9.2.1
     # via langchain-core
+tokenizers==0.23.3
+    # via fastembed
+tqdm==4.70.2
+    # via
+    #   fastembed
+    #   huggingface-hub
 truststore==0.10.5 ; sys_platform != 'emscripten'
     # via
     #   httpcore2
@@ -193,6 +244,7 @@ typing-extensions==4.16.0
     # via
     #   anyio
     #   httpx2
+    #   huggingface-hub
     #   langchain-core
     #   langchain-protocol
     #   langsmith
@@ -221,6 +273,8 @@ websockets==17.4
     # via
     #   langgraph-sdk
     #   langsmith
+win32-setctime==1.2.1 ; sys_platform == 'win32'
+    # via loguru
 xxhash==4.1.0
     # via
     #   langgraph

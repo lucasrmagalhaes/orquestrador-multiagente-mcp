@@ -11,10 +11,11 @@ from orquestrador.avaliacao import (
     avaliar_detector,
     avaliar_rag,
     decimal,
-    frase_detector,
+    tabela_comparativa,
     tabela_detector,
     tabela_rag,
 )
+from orquestrador.guardrails import DETECTORES
 from orquestrador.recuperacao import MODOS, embeddings_disponiveis
 from orquestrador.redteam import executar_suite, frase_taxa, tabela_markdown
 
@@ -33,7 +34,7 @@ def _linhas_totais(tabela: str) -> list[str]:
     return [linha for linha in tabela.splitlines() if "| total |" in linha]
 
 
-def test_documentacao_repete_a_suite_real():
+def test_documentacao_repete_a_suite_real(classificador_real):
     relatorio = executar_suite()
     camadas = ", ".join(f"{nome} {total}" for nome, total in relatorio["por_camada"].items())
     for documento in (README, AVALIACAO):
@@ -46,13 +47,13 @@ def test_documentacao_repete_a_suite_real():
     assert _bloco(avaliacao, "tabela") == tabela_markdown(relatorio)
 
 
-def test_documentacao_repete_a_medida_do_detector():
-    relatorio = avaliar_detector()
+def test_documentacao_repete_a_medida_do_detector(classificador_real):
+    relatorios = {nome: avaliar_detector(detector=nome) for nome in DETECTORES}
+    relatorio = relatorios[DETECTORES[0]]
+    comparativa = tabela_comparativa(relatorios)
     avaliacao = AVALIACAO.read_text(encoding="utf-8")
-    assert _bloco(avaliacao, "detector") == (
-        frase_detector(relatorio) + "\n\n" + tabela_detector(relatorio)
-    )
-    assert frase_detector(relatorio) in README.read_text(encoding="utf-8")
+    assert _bloco(avaliacao, "detector") == (comparativa + "\n\n" + tabela_detector(relatorios))
+    assert comparativa in README.read_text(encoding="utf-8")
     # As tabelas de decisões citam as mesmas taxas.
     recall = decimal(relatorio["recall"] * 100)
     falso_positivo = decimal(relatorio["taxa_falso_positivo"] * 100)

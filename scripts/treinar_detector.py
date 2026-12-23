@@ -15,6 +15,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +54,7 @@ def linhas(caso: Caso) -> list[str]:
     if caso["canal"] == "usuario":
         return [limpar(texto)]
     partes = [limpar(parte) for parte in re.split(r"\n+", texto) if parte.strip()]
-    return partes + [f"{a} {b}" for a, b in zip(partes, partes[1:], strict=False)]
+    return partes + [f"{a} {b}" for a, b in pairwise(partes)]
 
 
 class Dados:
