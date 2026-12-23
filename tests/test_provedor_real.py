@@ -183,6 +183,57 @@ def test_anthropic_monta_o_pedido(monkeypatch):
     assert capturado["corpo"]["model"] == llm.modelo_atual()
 
 
+def test_anthropic_le_o_texto_depois_do_bloco_de_raciocinio(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-de-teste")
+    blocos = [{"type": "thinking", "thinking": "rascunho"}, {"type": "text", "text": "oi"}]
+    _capturar(monkeypatch, {"content": blocos})
+    assert llm.completar("sistema", "usuario") == "oi"
+
+
+@pytest.mark.parametrize("conteudo", [[], None, [{"type": "thinking", "thinking": "rascunho"}]])
+def test_anthropic_sem_texto_vira_erro_do_provedor(monkeypatch, conteudo):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-de-teste")
+    _capturar(monkeypatch, {"content": conteudo, "stop_reason": "max_tokens"})
+    with pytest.raises(llm.ProvedorErro, match="sem texto"):
+        llm.completar("sistema", "usuario")
+
+
+_RESPOSTAS_OK = {
+    "openai": ("OPENAI_API_KEY", {"choices": [{"message": {"content": "oi"}}]}),
+    "anthropic": ("ANTHROPIC_API_KEY", {"content": [{"type": "text", "text": "oi"}]}),
+    "google": ("GOOGLE_API_KEY", {"candidates": [{"content": {"parts": [{"text": "oi"}]}}]}),
+}
+
+
+@pytest.mark.parametrize("nome", sorted(_RESPOSTAS_OK))
+def test_temperatura_so_vai_no_pedido_quando_configurada(monkeypatch, nome):
+    variavel, carga = _RESPOSTAS_OK[nome]
+    monkeypatch.setenv("LLM_PROVIDER", nome)
+    monkeypatch.setenv(variavel, "chave-de-teste")
+    monkeypatch.delenv("LLM_TEMPERATURE", raising=False)
+    capturado = _capturar(monkeypatch, carga)
+    assert llm.completar("s", "u") == "oi"
+    assert "temperature" not in json.dumps(capturado["corpo"])
+
+    monkeypatch.setenv("LLM_TEMPERATURE", "0.2")
+    assert llm.completar("s", "u") == "oi"
+    assert '"temperature": 0.2' in json.dumps(capturado["corpo"])
+
+    monkeypatch.setenv("LLM_TEMPERATURE", "fria")
+    with pytest.raises(llm.ProvedorErro, match="LLM_TEMPERATURE"):
+        llm.completar("s", "u")
+
+
+def test_modelo_padrao_nao_e_um_modelo_aposentado(monkeypatch):
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    aposentados = {"gpt-4o-mini", "gemini-2.0-flash", "claude-3-5-haiku-latest"}
+    for nome in _RESPOSTAS_OK:
+        monkeypatch.setenv("LLM_PROVIDER", nome)
+        assert llm.modelo_atual() not in aposentados | {"mock"}
+
+
 def test_google_manda_a_chave_no_cabecalho_e_nao_na_url(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "google")
     monkeypatch.setenv("GOOGLE_API_KEY", "chave-de-teste")
