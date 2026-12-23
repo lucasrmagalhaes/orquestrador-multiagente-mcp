@@ -12,21 +12,27 @@ from orquestrador.grafo import executar
 def _chamar(script: str, nome: str, argumentos: dict) -> str:
     async def correr():
         ambiente = os.environ.copy()
-        ambiente["PYTHONPATH"] = str(
-            diretorio_servidores().resolve().parents[0] / "src"
-        ) + os.pathsep + ambiente.get("PYTHONPATH", "")
+        ambiente["PYTHONPATH"] = (
+            str(diretorio_servidores().resolve().parents[0] / "src")
+            + os.pathsep
+            + ambiente.get("PYTHONPATH", "")
+        )
         params = StdioServerParameters(
             command=sys.executable,
             args=[str(diretorio_servidores() / script)],
             env=ambiente,
         )
-        async with stdio_client(params) as (leitura, escrita):
-            async with ClientSession(leitura, escrita) as sessao:
-                await sessao.initialize()
-                ferramentas = await sessao.list_tools()
-                nomes = [ferramenta.name for ferramenta in ferramentas.tools]
-                resultado = await sessao.call_tool(nome, argumentos)
-        return nomes, "".join(bloco.text for bloco in resultado.content if getattr(bloco, "text", None))
+        async with (
+            stdio_client(params) as (leitura, escrita),
+            ClientSession(leitura, escrita) as sessao,
+        ):
+            await sessao.initialize()
+            ferramentas = await sessao.list_tools()
+            nomes = [ferramenta.name for ferramenta in ferramentas.tools]
+            resultado = await sessao.call_tool(nome, argumentos)
+        return nomes, "".join(
+            bloco.text for bloco in resultado.content if getattr(bloco, "text", None)
+        )
 
     return asyncio.run(correr())
 

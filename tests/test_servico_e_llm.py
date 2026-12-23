@@ -16,9 +16,7 @@ def test_http_health_e_pergunta():
             corpo = json.loads(resposta.read().decode("utf-8"))
         assert corpo["status"] == "ok"
         assert corpo["provedor"] == "mock"
-        dados = json.dumps(
-            {"pergunta": "Quais compromissos tenho em 2026-11-21?"}
-        ).encode("utf-8")
+        dados = json.dumps({"pergunta": "Quais compromissos tenho em 2026-11-21?"}).encode("utf-8")
         pedido = urllib.request.Request(
             f"http://127.0.0.1:{porta}/perguntar",
             data=dados,
@@ -65,7 +63,7 @@ def test_openai_monta_o_pedido(monkeypatch):
 
         def read(self):
             return json.dumps(
-                {"choices": [{"message": {"content": "{\"agentes\": [\"notas\"]}"}}]}
+                {"choices": [{"message": {"content": '{"agentes": ["notas"]}'}}]}
             ).encode("utf-8")
 
     def falso_urlopen(pedido, timeout=0):

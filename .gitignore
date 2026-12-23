@@ -14,3 +14,9 @@ htmlcov/
 reports/
 .mypy_cache/
 .ruff_cache/
+.coverage.*
+coverage.xml
+.env.*
+!.env.example
+*.sqlite-wal
+*.sqlite-shm

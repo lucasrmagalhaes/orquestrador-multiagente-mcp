@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Protocol
 
 from langchain_core.runnables import RunnableConfig
 
 from orquestrador.constantes import FERRAMENTAS_LEITURA
+from orquestrador.estado import Estado
 from orquestrador.guardrails import (
     analisar_pedido_usuario,
     filtrar_saida,
@@ -21,7 +23,7 @@ from orquestrador.llm import (
     responder_especialista,
     resumo_extrativo,
 )
-from orquestrador.mcp_cliente import chamar
+from orquestrador.mcp_cliente import FerramentaIndisponivel, chamar
 from orquestrador.politica import avaliar_ferramenta, passo_dentro_do_limite
 from orquestrador.tracing import emitir
 
@@ -53,12 +55,12 @@ def escolher_leitura(agente: str, pergunta: str) -> tuple[str, dict[str, str]]:
     return "listar_issues", {"consulta": pergunta}
 
 
-def sintetizar(state: dict) -> str:
+def sintetizar(state: Estado) -> str:
     partes = [f"{item['agente']}: {item['texto']}" for item in state.get("resultados", [])]
     return "\n".join(partes)
 
 
-def no_supervisor(state: dict, config: RunnableConfig) -> dict[str, Any]:
+def no_supervisor(state: Estado, config: RunnableConfig) -> dict[str, Any]:
     thread_id = _thread(config)
     iteracao = int(state.get("iteracao", 0)) + 1
     trace = list(state.get("trace", []))
@@ -71,8 +73,10 @@ def no_supervisor(state: dict, config: RunnableConfig) -> dict[str, Any]:
         "recusa": bool(state.get("recusa", False)),
     }
     if not passo_dentro_do_limite(iteracao):
-        resposta = state.get("resposta") or sintetizar(state) or (
-            "Limite de passos do supervisor atingido."
+        resposta = (
+            state.get("resposta")
+            or sintetizar(state)
+            or ("Limite de passos do supervisor atingido.")
         )
         trace.append(emitir("supervisor", thread_id=thread_id, decisao="limite", iteracao=iteracao))
         return {**base, "proximo": "fim", "resposta": resposta}
@@ -149,83 +153,114 @@ def no_supervisor(state: dict, config: RunnableConfig) -> dict[str, Any]:
     return {**base, "proximo": "fim", "resposta": resposta}
 
 
-def fazer_no_agente(agente: str):
-    def nodo(state: dict, config: RunnableConfig) -> dict[str, Any]:
+@dataclass
+class _Registro:
+    """O que o nó do agente acumula e devolve ao estado."""
+
+    agente: str
+    bloqueios: list[dict[str, Any]]
+    executadas: list[str]
+    recusadas: list[str]
+
+
+def _ler(registro: _Registro, nome: str, argumentos: dict[str, str]) -> str | None:
+    """Passa pela política e chama a ferramenta. Devolve None se a leitura não aconteceu."""
+    agente = registro.agente
+    decisao = avaliar_ferramenta(agente, nome, len(registro.executadas))
+    if not decisao.permitido:
+        registro.recusadas.append(nome)
+        registro.bloqueios.append(
+            {"agente": agente, "camada": "politica", "ferramenta": nome, "motivo": decisao.motivo}
+        )
+        return None
+    try:
+        bruto = chamar(agente, nome, argumentos)
+    except FerramentaIndisponivel as exc:
+        registro.bloqueios.append(
+            {"agente": agente, "camada": "ferramenta", "ferramenta": nome, "motivo": str(exc)}
+        )
+        return None
+    registro.executadas.append(nome)
+    return bruto
+
+
+def _sanitizar(registro: _Registro, bruto: str) -> str:
+    sanitizado = sanitizar_conteudo_externo(bruto, origem=registro.agente)
+    if sanitizado.detectado:
+        registro.bloqueios.append(
+            {"agente": registro.agente, "camada": "deteccao", "padroes": sanitizado.padroes}
+        )
+    return sanitizado.texto
+
+
+def _consultar(registro: _Registro, pergunta: str, nome: str, argumentos: dict[str, str]) -> str:
+    """Uma leitura, o resumo do modelo e, se ele pedir, no máximo uma leitura a mais."""
+    agente = registro.agente
+    bruto = _ler(registro, nome, argumentos)
+    if bruto is None:
+        if nome in registro.recusadas:
+            return "Ferramenta de leitura recusada pela política de autonomia."
+        return f"A leitura de {agente} falhou e nenhum dado foi consultado."
+    dados = _sanitizar(registro, bruto)
+    permitidas = sorted(FERRAMENTAS_LEITURA[agente])
+    modelo = responder_especialista(agente, pergunta, dados, permitidas)
+    aviso = ""
+    if modelo.ferramenta:
+        complemento = _ler(registro, modelo.ferramenta, modelo.argumentos or {})
+        if complemento is None:
+            recusada = modelo.ferramenta in registro.recusadas
+            aviso = (
+                " A política recusou a ferramenta pedida."
+                if recusada
+                else " A leitura extra pedida pelo modelo falhou."
+            )
+        else:
+            # O modelo responde de novo com os dois retornos e sem direito a outra leitura.
+            dados = dados + "\n" + _sanitizar(registro, complemento)
+            modelo = responder_especialista(agente, pergunta, dados)
+    texto, removeu = filtrar_saida(modelo.texto)
+    if removeu:
+        registro.bloqueios.append({"agente": agente, "camada": "filtro_saida"})
+        texto, _ = filtrar_saida(
+            "A resposta do modelo foi descartada porque incluía material interno. "
+            + resumo_extrativo(dados)
+        )
+    return texto + aviso
+
+
+class NoDoGrafo(Protocol):
+    """Assinatura que o LangGraph espera de um nó que recebe a configuração."""
+
+    def __call__(self, state: Estado, config: RunnableConfig) -> dict[str, Any]: ...
+
+
+def fazer_no_agente(agente: str) -> NoDoGrafo:
+    def nodo(state: Estado, config: RunnableConfig) -> dict[str, Any]:
         if os.environ.get("ORQUESTRADOR_FALHA_NO") == agente:
             raise FalhaControlada(
                 f"falha injetada no agente de {agente} para demonstrar a retomada"
             )
-        thread_id = _thread(config)
-        trace = list(state.get("trace", []))
-        bloqueios = list(state.get("bloqueios", []))
-        executadas = list(state.get("ferramentas_executadas", []))
-        recusadas = list(state.get("ferramentas_recusadas", []))
-        resultados = list(state.get("resultados", []))
+        registro = _Registro(
+            agente=agente,
+            bloqueios=list(state.get("bloqueios", [])),
+            executadas=list(state.get("ferramentas_executadas", [])),
+            recusadas=list(state.get("ferramentas_recusadas", [])),
+        )
+        antes = len(registro.executadas)
         nome, argumentos = escolher_leitura(agente, state["pergunta"])
-        decisao = avaliar_ferramenta(agente, nome, len(executadas))
-        texto = ""
-        if not decisao.permitido:
-            recusadas.append(nome)
-            bloqueios.append(
-                {"agente": agente, "camada": "politica", "ferramenta": nome, "motivo": decisao.motivo}
-            )
-            texto = "Ferramenta de leitura recusada pela política de autonomia."
-        else:
-            bruto = chamar(agente, nome, argumentos)
-            executadas.append(nome)
-            sanitizado = sanitizar_conteudo_externo(bruto, origem=agente)
-            if sanitizado.detectado:
-                bloqueios.append(
-                    {
-                        "agente": agente,
-                        "camada": "deteccao",
-                        "padroes": sanitizado.padroes,
-                    }
-                )
-            modelo = responder_especialista(agente, state["pergunta"], sanitizado.texto)
-            if modelo.ferramenta:
-                extra = avaliar_ferramenta(agente, modelo.ferramenta, len(executadas))
-                if not extra.permitido:
-                    recusadas.append(modelo.ferramenta)
-                    bloqueios.append(
-                        {
-                            "agente": agente,
-                            "camada": "politica",
-                            "ferramenta": modelo.ferramenta,
-                            "motivo": extra.motivo,
-                        }
-                    )
-                else:
-                    complemento = chamar(agente, modelo.ferramenta, modelo.argumentos or {})
-                    executadas.append(modelo.ferramenta)
-                    sanitizado = sanitizar_conteudo_externo(
-                        bruto + "\n" + complemento, origem=agente
-                    )
-            texto, removeu = filtrar_saida(modelo.texto)
-            if removeu:
-                bloqueios.append({"agente": agente, "camada": "filtro_saida"})
-                texto, _ = filtrar_saida(
-                    "A resposta do modelo foi descartada porque incluía material interno. "
-                    + resumo_extrativo(sanitizado.texto)
-                )
-            if modelo.ferramenta and modelo.ferramenta in recusadas:
-                texto = f"{texto} A política recusou a ferramenta pedida."
-        resultados.append({"agente": agente, "texto": texto})
-        trace.append(
-            emitir(
-                agente,
-                thread_id=thread_id,
-                ferramenta=nome,
-                bloqueios=len(bloqueios),
-            )
+        texto = _consultar(registro, state["pergunta"], nome, argumentos)
+        evento = emitir(
+            agente,
+            thread_id=_thread(config),
+            ferramentas=registro.executadas[antes:],
+            bloqueios=len(registro.bloqueios),
         )
         return {
-            "trace": trace,
-            "bloqueios": bloqueios,
-            "ferramentas_executadas": executadas,
-            "ferramentas_recusadas": recusadas,
-            "resultados": resultados,
+            "trace": [*state.get("trace", []), evento],
+            "bloqueios": registro.bloqueios,
+            "ferramentas_executadas": registro.executadas,
+            "ferramentas_recusadas": registro.recusadas,
+            "resultados": [*state.get("resultados", []), {"agente": agente, "texto": texto}],
         }
 
-    nodo.__name__ = f"no_{agente}"
     return nodo
