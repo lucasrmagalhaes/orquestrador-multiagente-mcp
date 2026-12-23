@@ -3,7 +3,7 @@
   "networkMode": "awsvpc",
   "requiresCompatibilities": ["FARGATE"],
   "cpu": "256",
-  "memory": "512",
+  "memory": "1024",
   "executionRoleArn": "arn:aws:iam::CONTA:role/ecsTaskExecutionRole",
   "taskRoleArn": "arn:aws:iam::CONTA:role/orquestradorTaskRole",
   "containerDefinitions": [

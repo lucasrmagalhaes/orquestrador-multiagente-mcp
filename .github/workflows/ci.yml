@@ -14,7 +14,7 @@ concurrency:
 jobs:
   verificar:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -22,6 +22,7 @@ jobs:
     env:
       LLM_PROVIDER: mock
       ORQUESTRADOR_MCP: processo
+      FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,6 +34,13 @@ jobs:
         run: |
           pip install -r requirements-dev.txt
           pip install --no-deps -e .
+      # O modelo de embeddings do detector, cerca de 220 MB, sem chave.
+      - uses: actions/cache@v4
+        with:
+          path: .fastembed
+          key: fastembed-${{ hashFiles('src/orquestrador/modelos/detector.json') }}
+      - name: Baixar o modelo do detector
+        run: python -c "from orquestrador.guardrails import preparar_detector; preparar_detector()"
       - name: Lint
         run: ruff check .
       - name: Formato
@@ -40,9 +48,14 @@ jobs:
       - name: Tipos
         run: mypy
       - name: Testes com cobertura
+        env:
+          # Aqui o classificador real tem que rodar: sem ele, os testes falham em vez de pular.
+          ORQUESTRADOR_EXIGIR_CLASSIFICADOR: "1"
         run: pytest -q --cov
       - name: Suíte de injeção e avaliações do detector e do recuperador
         run: |
           python -m orquestrador redteam | sed -n '1,30p'
+          ORQUESTRADOR_DETECTOR=regex python -m orquestrador redteam | sed -n '1,30p'
           python -m orquestrador avaliar
+          python scripts/medir_detector.py
           python -m orquestrador avaliar-rag

@@ -103,7 +103,7 @@ def test_modo_desconhecido_e_extra_ausente_dao_erro_claro(tmp_path, monkeypatch)
     monkeypatch.setitem(__import__("sys").modules, "fastembed", None)
     recuperacao._embutidor_fastembed.cache_clear()
     assert not recuperacao.embeddings_disponiveis()
-    with pytest.raises(RecuperadorIndisponivel, match="extra"):
+    with pytest.raises(RecuperadorIndisponivel, match="fastembed"):
         buscar_trechos(pasta, "cofre", modo="embeddings")
 
 

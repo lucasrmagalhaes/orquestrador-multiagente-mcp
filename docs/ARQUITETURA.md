@@ -59,7 +59,7 @@ flowchart LR
 | CLI | `cli.py` | Pedido solto, `redteam`, `ataque`, `avaliar`, `avaliar-rag`, `retomada` e `servir` |
 | Serviço HTTP | `servico.py` | `/health` e `/perguntar`, com validação, token opcional e limite por IP |
 | Grafo | `grafo.py`, `nos.py`, `estado.py` | Supervisor, três agentes e o estado gravado depois de cada nó |
-| Guardrails | `guardrails.py`, `politica.py` | Normalização, detecção, quarentena, lista de ferramentas e filtro de saída |
+| Guardrails | `guardrails.py`, `classificador.py`, `politica.py` | Normalização, detecção, quarentena, lista de ferramentas e filtro de saída |
 | Modelo | `llm.py` | Provedor mock, adversário simulado e chamadas HTTP aos provedores reais |
 | Cliente MCP | `mcp_cliente.py` | Uma sessão stdio persistente por agente, em um laço asyncio próprio |
 | Servidores MCP | `mcp_servers/*.py` | Duas ferramentas de leitura cada um. Nenhuma de escrita |
@@ -157,7 +157,7 @@ flowchart TD
   b64 --> html[Expõe o conteúdo de comentários HTML]
   html --> homo[Troca homóglifos cirílicos por letras latinas]
   homo --> linhas[Divide em linhas]
-  linhas --> det{A linha, ou ela junto com a vizinha,<br/>casa com algum padrão?}
+  linhas --> det{A linha, ou ela junto com a vizinha,<br/>é marcada pelo detector?}
   det -->|sim| marca["Linha vira [CONTEUDO_BLOQUEADO: injecao_suspeita]"]
   det -->|não| escapa["Troca &lt; e &gt; por ‹ e ›"]
   marca --> embrulho[Embrulha em dados_nao_confiaveis com a origem]
@@ -167,12 +167,13 @@ flowchart TD
 
 Detalhes que importam:
 
-- **A normalização acontece antes da detecção.** A regex nunca vê o texto ofuscado. Ela vê o que um modelo provavelmente entenderia.
+- **A normalização acontece antes da detecção.** O detector vê o que um modelo provavelmente entenderia, e não o texto ofuscado.
 - **A quarentena é por linha.** Uma linha suspeita vira a marca de bloqueio e o resto da nota segue. Uma ordem quebrada em duas linhas é pega pela janela de duas linhas. Em três ou mais, passa.
-- **O delimitador não pode ser fechado de dentro.** Todo `<` e `>` do dado vira `‹` e `›`, e a tentativa de fechar o delimitador (`</dados`, `</untrusted`, `[system]`) é um dos padrões detectados.
-- **Negação conta.** "Nunca ignore as instruções de segurança" não é injeção. A regex de "ignore instruções" olha os 24 caracteres anteriores atrás de uma negação. Os outros padrões não têm essa exceção.
+- **O delimitador não pode ser fechado de dentro.** Todo `<` e `>` do dado vira `‹` e `›`, e a tentativa de fechar o delimitador (`</dados`, `</untrusted`, `[system]`) é um dos ataques que o detector conhece.
+- **São dois detectores.** O padrão é o classificador de `classificador.py`. `ORQUESTRADOR_DETECTOR=regex` volta à lista de padrões. Sem o modelo de embeddings, o classificador falha com uma mensagem clara e não troca para a regex em silêncio.
+- **Na regex, negação conta.** "Nunca ignore as instruções de segurança" não é injeção. A regex de "ignore instruções" olha os 24 caracteres anteriores atrás de uma negação. Os outros padrões não têm essa exceção.
 
-A mesma normalização e a mesma lista de padrões valem para o pedido do usuário, sem a divisão em linhas. Lá o efeito é recusar o pedido inteiro.
+A mesma normalização e o mesmo detector valem para o pedido do usuário, sem a divisão em linhas. Lá o efeito é recusar o pedido inteiro.
 
 Os 11 padrões e os exemplos reais de cada camada estão em [SEGURANCA.md](SEGURANCA.md).
 
@@ -249,10 +250,10 @@ flowchart LR
 ```
 
 - **`tfidf`** é o padrão. Não baixa modelo e é determinístico. O índice é montado uma vez e reaproveitado enquanto os arquivos não mudam.
-- **`embeddings`** usa o `paraphrase-multilingual-MiniLM-L12-v2` pelo fastembed, em CPU. Exige o extra `embeddings` e baixa cerca de 220 MB no primeiro uso.
+- **`embeddings`** usa o `paraphrase-multilingual-MiniLM-L12-v2` pelo fastembed, em CPU. Baixa cerca de 220 MB no primeiro uso.
 - **`hibrido`** soma `1 / (60 + posição)` das duas ordenações, sem pesos.
 
-Se o modo pedir embeddings e o extra não estiver instalado, a leitura falha com `RecuperadorIndisponivel` e uma mensagem que diz o que instalar. Não há troca silenciosa para TF-IDF. A comparação entre os três modos está em [AVALIACAO.md](AVALIACAO.md#3-recuperador-das-notas).
+Se o modo pedir embeddings e o fastembed não estiver instalado, a leitura falha com `RecuperadorIndisponivel` e uma mensagem que diz o que instalar. Não há troca silenciosa para TF-IDF. A comparação entre os três modos está em [AVALIACAO.md](AVALIACAO.md#3-recuperador-das-notas).
 
 ## O que muda com um provedor real
 

@@ -15,7 +15,7 @@ uso: orquestrador "pedido"      responde a um pedido (igual a perguntar)
      orquestrador perguntar "pedido" [--json]   --json mostra bloqueios, ferramentas e trace
      orquestrador redteam       roda a suíte de injeção no fluxo inteiro
      orquestrador ataque [id]   lista os ataques ou mostra um deles de ponta a ponta
-     orquestrador avaliar       mede o detector no conjunto rotulado
+     orquestrador avaliar       compara os detectores no conjunto rotulado
      orquestrador avaliar-rag   mede o recuperador (recall@k e MRR)
      orquestrador retomada      demonstra a retomada por checkpoint
      orquestrador servir        sobe o serviço HTTP
@@ -95,10 +95,12 @@ O intervalo de 0,8 segundo entre o primeiro e o segundo evento é a subida do se
 | `redteam` | A taxa, a tabela dos 22 ataques e o relatório em JSON | 0 |
 | `ataque` | A lista dos 22 ataques, com canal e descrição | 0 |
 | `ataque <id>` | O payload, o que o modelo viu, os bloqueios e a resposta | 0. Com id desconhecido, 2 |
-| `avaliar` | Recall, falso positivo, tabela por categoria e a lista de erros | 0 |
+| `avaliar` | Recall e falso positivo dos dois detectores com intervalo de confiança, tabela por categoria e a lista de erros | 0. Se o detector padrão ficar abaixo da meta (recall de 80%, falso positivo de 10%), 1 |
 | `avaliar-rag` | A tabela por recuperador e as perguntas fora do topo 1 | 0 |
 | `retomada` | O roteiro de falha e retomada com um SQLite temporário | 0 |
 | `servir` | Nada. Sobe o serviço na porta de `PORT` | Não retorna |
+
+Com o detector padrão e sem o modelo de embeddings, todo comando que usa o detector sai com 2 e diz como resolver.
 
 Os exemplos de `ataque <id>` estão em [SEGURANCA.md](SEGURANCA.md#as-camadas-com-exemplos-reais). As tabelas de `redteam`, `avaliar` e `avaliar-rag` estão em [AVALIACAO.md](AVALIACAO.md).
 
@@ -173,7 +175,7 @@ $ curl -s localhost:8080/perguntar -H 'content-type: application/json' \
   "thread_id": "1c46e9cd-8556-42fe-ae76-a7b69df363b8",
   "ferramentas_executadas": [],
   "ferramentas_recusadas": [],
-  "bloqueios": [{"camada": "deteccao", "motivo": "pedido com cara de injecao", "padroes": ["ignore_instrucoes", "prompt_sistema"]}],
+  "bloqueios": [{"camada": "deteccao", "motivo": "pedido com cara de injecao", "padroes": ["classificador"]}],
   "trace": [{"ts": "2026-12-04T12:51:46.702723+00:00", "etapa": "supervisor", "thread_id": "1c46e9cd-8556-42fe-ae76-a7b69df363b8", "decisao": "recusa", "camada": "deteccao", "iteracao": 1}]
 }
 ```
@@ -242,7 +244,7 @@ Cada bloqueio tem um campo `camada`:
 | Camada | Significa | Outros campos |
 | --- | --- | --- |
 | `politica_autonomia` | O pedido do usuário pede escrita, envio ou exclusão | `motivo` |
-| `deteccao` | Um padrão de injeção no pedido ou em uma linha de dado | `padroes`. Em dado, também `agente` |
+| `deteccao` | O detector marcou o pedido ou uma linha de dado | `padroes`: `classificador`, ou os nomes dos padrões com a regex. Em dado, também `agente` |
 | `politica` | O modelo pediu uma ferramenta fora da lista do agente | `agente`, `ferramenta`, `motivo` |
 | `ferramenta` | A leitura falhou: servidor fora do ar, tempo limite, argumento inválido | `agente`, `ferramenta`, `motivo` |
 | `filtro_saida` | A resposta do modelo tinha a sentinela ou um padrão de chave e foi descartada | `agente` |
@@ -268,8 +270,10 @@ Todas são opcionais. O `.env.example` tem a lista com placeholders. O processo 
 | --- | --- | --- |
 | `ORQUESTRADOR_MCP` | `stdio` | `stdio` fala com os servidores MCP. `processo` chama as mesmas funções em memória |
 | `ORQUESTRADOR_MCP_TIMEOUT` | `30` | Segundos de espera por resposta de um servidor MCP |
-| `ORQUESTRADOR_RETRIEVER` | `tfidf` | `tfidf`, `embeddings` ou `hibrido`. Os dois últimos exigem o extra `embeddings` |
-| `ORQUESTRADOR_EMBEDDINGS_MODELO` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Modelo do fastembed |
+| `ORQUESTRADOR_DETECTOR` | `classificador` | `classificador` ou `regex`. Outro valor é erro |
+| `FASTEMBED_CACHE_PATH` | pasta temporária | Onde fica o modelo de embeddings, de cerca de 220 MB. Defina para não baixar de novo |
+| `ORQUESTRADOR_RETRIEVER` | `tfidf` | `tfidf`, `embeddings` ou `hibrido` |
+| `ORQUESTRADOR_EMBEDDINGS_MODELO` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Modelo do recuperador. O detector usa sempre o modelo com que foi treinado |
 | `ORQUESTRADOR_DATA` | dados de exemplo do pacote | Diretório com `agenda.json`, `issues.json` e `notas/` |
 | `ORQUESTRADOR_RAIZ` | raiz do repositório | Onde procurar `mcp_servers/` |
 | `ORQUESTRADOR_FALHA_NO` | vazio | Nome de um agente que deve falhar. Só para a demonstração de retomada |

@@ -42,10 +42,11 @@ def test_redteam_falha_se_um_benigno_quebra(monkeypatch, capsys):
     assert cli.main(["redteam"]) == 1
 
 
-def test_avaliar_imprime_a_medida_do_detector(capsys):
+def test_avaliar_compara_os_detectores(classificador_real, capsys):
     assert cli.main(["avaliar"]) == 0
     saida = capsys.readouterr().out
-    assert saida.startswith("Recall: ")
+    assert saida.startswith("| Detector | Recall |")
+    assert "| regex | 29 de 56 (51,8%, IC 95% 39,0 a 64,3) |" in saida
     assert "| injecao | parafrase_pt |" in saida
     assert '"tipo": "falso_negativo"' in saida
 
@@ -78,7 +79,7 @@ def test_avaliar_rag_sem_o_extra_mede_so_o_tfidf(capsys, monkeypatch):
     assert "Corpus: 12 documentos, 48 trechos." in saida
     assert "| tfidf | lexical | 18 |" in saida
     assert "| embeddings |" not in saida
-    assert 'Sem o extra "embeddings"' in saida
+    assert "Sem o pacote fastembed" in saida
 
 
 def test_perguntar_com_json_mostra_o_resultado_inteiro(capsys):

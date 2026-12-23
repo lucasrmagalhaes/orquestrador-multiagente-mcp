@@ -7,6 +7,8 @@ import logging
 import sys
 from dataclasses import asdict
 
+from orquestrador.classificador import ClassificadorIndisponivel
+from orquestrador.guardrails import DETECTORES, DetectorDesconhecido
 from orquestrador.redteam import executar_suite, frase_taxa, rodar_benignos, tabela_markdown
 from orquestrador.tracing import configurar_log, logger
 
@@ -14,13 +16,21 @@ _USO = """uso: orquestrador "pedido"      responde a um pedido (igual a pergunta
      orquestrador perguntar "pedido" [--json]   --json mostra bloqueios, ferramentas e trace
      orquestrador redteam       roda a suíte de injeção no fluxo inteiro
      orquestrador ataque [id]   lista os ataques ou mostra um deles de ponta a ponta
-     orquestrador avaliar       mede o detector no conjunto rotulado
+     orquestrador avaliar       compara os detectores no conjunto rotulado
      orquestrador avaliar-rag   mede o recuperador (recall@k e MRR)
      orquestrador retomada      demonstra a retomada por checkpoint
      orquestrador servir        sobe o serviço HTTP"""
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _executar(argv)
+    except (ClassificadorIndisponivel, DetectorDesconhecido) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+
+def _executar(argv: list[str] | None) -> int:
     configurar_log()
     argumentos = list(sys.argv[1:] if argv is None else argv)
     if not argumentos or argumentos[0] in {"-h", "--help"}:
@@ -47,13 +57,21 @@ def main(argv: list[str] | None = None) -> int:
     if comando == "ataque":
         return _ataque(argumentos[1:])
     if comando == "avaliar":
-        from orquestrador.avaliacao import avaliar_detector, frase_detector, tabela_detector
+        from orquestrador.avaliacao import (
+            atinge_a_meta,
+            avaliar_detector,
+            tabela_comparativa,
+            tabela_detector,
+        )
 
-        medida = avaliar_detector()
-        print(frase_detector(medida))
-        print(tabela_detector(medida))
-        print(json.dumps(medida["erros"], ensure_ascii=False, indent=2))
-        return 0
+        detectores = {nome: avaliar_detector(detector=nome) for nome in DETECTORES}
+        print(tabela_comparativa(detectores))
+        print()
+        print(tabela_detector(detectores))
+        erros = {nome: medida["erros"] for nome, medida in detectores.items()}
+        print(json.dumps(erros, ensure_ascii=False, indent=2))
+        # O CI falha se o detector padrão cair abaixo da meta.
+        return 0 if atinge_a_meta(detectores[DETECTORES[0]]) else 1
     if comando == "avaliar-rag":
         from orquestrador.avaliacao import avaliar_rag, tabela_rag
         from orquestrador.recuperacao import MODOS, embeddings_disponiveis
@@ -63,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Corpus: {medidas[0]['documentos']} documentos, {medidas[0]['trechos']} trechos.")
         print(tabela_rag(medidas))
         if len(modos) == 1:
-            print('Sem o extra "embeddings", só o TF-IDF foi medido.')
+            print("Sem o pacote fastembed, só o TF-IDF foi medido.")
         erros = {medida["modo"]: [erro["id"] for erro in medida["erros"]] for medida in medidas}
         print("Perguntas fora do topo 1: " + json.dumps(erros, ensure_ascii=False))
         return 0

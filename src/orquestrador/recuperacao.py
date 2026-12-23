@@ -1,7 +1,7 @@
 """Escolha do recuperador das notas: TF-IDF, embeddings locais ou os dois juntos.
 
 O TF-IDF é o padrão e não tem dependência extra. Os embeddings usam um modelo
-pequeno que roda em CPU pelo fastembed, instalado com o extra `embeddings`.
+pequeno que roda em CPU pelo fastembed, baixado no primeiro uso.
 O modo híbrido funde as duas ordenações por reciprocal rank fusion.
 """
 
@@ -48,7 +48,7 @@ def _embutidor_fastembed(modelo: str) -> Embutidor:
         from fastembed import TextEmbedding
     except ImportError as exc:
         raise RecuperadorIndisponivel(
-            'embeddings exigem o extra: pip install -e ".[embeddings]"'
+            "embeddings exigem o pacote fastembed, que não está instalado"
         ) from exc
     motor = TextEmbedding(modelo)
 

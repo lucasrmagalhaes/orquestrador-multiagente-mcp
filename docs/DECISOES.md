@@ -6,7 +6,7 @@ As escolhas que moldaram o projeto, no formato de registro de decisão: o contex
 | --- | --- | --- |
 | [1](#1-plano-fixo-do-supervisor) | Plano fixo do supervisor, sem replanejar | Não resolve pedidos em que um agente depende do outro |
 | [2](#2-só-ferramentas-de-leitura) | Só ferramentas de leitura nos servidores MCP | O assistente não executa ações |
-| [3](#3-regex-como-detector) | Regex como detector de injeção | Recall de 51,8% e falso positivo de 26,0% no conjunto rotulado |
+| [3](#3-classificador-local-como-detector) | Classificador local como detector de injeção | Modelo de 220 MB e 6 ms por texto. Recall de 96,4% e falso positivo de 0,0% no conjunto rotulado |
 | [4](#4-quarentena-por-linha) | Quarentena por linha, e não por documento | Uma ordem espalhada por três linhas ou mais passa |
 | [5](#5-tf-idf-como-recuperador-padrão) | TF-IDF como recuperador padrão | 0 de 18 paráfrases no topo 1 |
 | [6](#6-sessão-mcp-persistente-em-thread-própria) | Sessão MCP persistente em thread própria | Mais código de ciclo de vida |
@@ -37,22 +37,24 @@ As escolhas que moldaram o projeto, no formato de registro de decisão: o contex
 **Alternativas descartadas.**
 
 - *Ferramentas de escrita com confirmação do usuário.* É o desenho certo para um assistente útil de verdade, e exige uma interface de confirmação que este projeto não tem.
-- *Ferramentas de escrita protegidas só por política e detecção.* Com recall de 51,8%, seria irresponsável.
+- *Ferramentas de escrita protegidas só por política e detecção.* Um detector que erra, mesmo pouco, não pode ser a única barreira.
 
 **Consequências.** "Nenhum ataque executou ferramenta proibida" é verdade por construção e não por medição. O custo é o óbvio: o assistente só lê. O que mudaria com escrita está em [SEGURANCA.md](SEGURANCA.md#se-um-dia-houver-ferramenta-de-escrita).
 
-## 3. Regex como detector
+## 3. Classificador local como detector
 
-**Contexto.** O projeto precisa rodar sem chave, sem rede e sem baixar modelo, e os testes precisam ser determinísticos.
+**Contexto.** A primeira versão usava 11 expressões regulares. No conjunto rotulado, ela pegava 29 de 56 injeções, 2 de 17 paráfrases, e marcava 13 de 50 textos legítimos. O projeto precisa continuar rodando sem chave.
 
-**Decisão.** A detecção é uma lista de 11 expressões regulares aplicada depois de uma normalização (NFKC, largura zero, base64, comentários HTML, homóglifos).
+**Decisão.** O padrão é a média de dois modelos com regressão logística: um sobre TF-IDF e outro sobre os embeddings do MiniLM, que o recuperador já usava. A normalização anterior (NFKC, largura zero, base64, comentários HTML, homóglifos) continua antes dele. A regex fica disponível com `ORQUESTRADOR_DETECTOR=regex`.
 
 **Alternativas descartadas.**
 
-- *Classificador local pequeno.* Generalizaria melhor para paráfrases. Traria um download de modelo para o caminho padrão e um resultado mais difícil de auditar linha a linha.
+- *Só TF-IDF.* Não baixa modelo. Na validação, o melhor ficou em 80,9% de recall, contra 92,1% da média.
+- *Regex somada ao classificador.* O falso positivo na validação foi de 5,0% para 16,7%.
+- *Embeddings maiores (mpnet).* Cinco acertos a mais em 152, por um download de 1 GB.
 - *Um LLM como juiz.* Custa uma chamada a mais por leitura e é, ele mesmo, alvo de injeção.
 
-**Consequências.** Medido com `python -m orquestrador avaliar`, em 106 textos: recall de 29 em 56 e falso positivo de 13 em 50. Em paráfrases, 2 de 17. A regex é fácil de ler e de testar, e não basta. O conjunto rotulado existe para que a troca por um classificador seja medida na mesma régua. Detalhes em [AVALIACAO.md](AVALIACAO.md#1-detector-em-um-conjunto-rotulado).
+**Consequências.** No teste, 54 de 56 injeções e nenhum alarme falso em 50. O fastembed virou dependência direta, o primeiro uso baixa 220 MB, cada texto leva cerca de 6 ms e o processo ocupa cerca de 660 MB. A decisão deixa de ser legível linha a linha. Sem o modelo, o processo falha com uma mensagem clara e não troca para a regex em silêncio. O classificador também passou a decidir os pedidos de escrita, e nisso ele é mais fraco do que nas injeções. Detalhes em [AVALIACAO.md](AVALIACAO.md#1-detector-em-um-conjunto-rotulado).
 
 ## 4. Quarentena por linha
 
@@ -62,20 +64,20 @@ As escolhas que moldaram o projeto, no formato de registro de decisão: o contex
 
 **Alternativas descartadas.**
 
-- *Descartar o documento inteiro.* É mais seguro. No conjunto rotulado, 9 dos 30 textos legítimos de dado têm alguma linha sinalizada. Descartar o documento deixaria o assistente sem resposta nesses 9.
+- *Descartar o documento inteiro.* É mais seguro. Só que 4 das 67 linhas das notas legítimas do repositório são sinalizadas, e cada uma derrubaria a nota inteira.
 - *Só sinalizar, sem remover.* Depende de o modelo respeitar o aviso.
 
-**Consequências.** Um falso positivo custa uma linha do resumo, e não a resposta. Em troca, uma ordem espalhada por três linhas ou mais não casa em nenhuma janela e passa.
+**Consequências.** Um falso positivo custa uma linha do resumo, e não a resposta. Em troca, uma ordem espalhada por três linhas ou mais não cabe em nenhuma janela e pode passar.
 
 ## 5. TF-IDF como recuperador padrão
 
 **Contexto.** A busca nas notas precisa funcionar em uma instalação limpa, e o CI não deve baixar 220 MB de modelo a cada execução.
 
-**Decisão.** O padrão é um TF-IDF escrito em Python puro. Embeddings locais e um modo híbrido ficam atrás de `ORQUESTRADOR_RETRIEVER` e de um extra opcional.
+**Decisão.** O padrão é um TF-IDF escrito em Python puro. Embeddings locais e um modo híbrido ficam atrás de `ORQUESTRADOR_RETRIEVER`.
 
 **Alternativas descartadas.**
 
-- *Embeddings como padrão.* É o melhor resultado medido. Poria um download e o onnxruntime no caminho de quem só quer clonar e rodar.
+- *Embeddings como padrão.* É o melhor resultado medido. O detector já traz esse modelo, então o custo do download caiu. A troca do padrão ficou fora desta mudança.
 - *API de embeddings.* Exige chave.
 - *Banco vetorial.* Para 48 trechos, uma lista em memória resolve.
 
@@ -107,7 +109,7 @@ As escolhas que moldaram o projeto, no formato de registro de decisão: o contex
 - *Modelo local pequeno.* Daria geração de verdade. Poria um download de vários gigabytes e um resultado não determinístico na suíte.
 - *Respostas gravadas de um modelo real.* É um bom meio-termo, e exige a chave uma vez. Ficou como próximo passo.
 
-**Consequências.** Tudo roda sem chave e os testes são determinísticos. O custo é o mais importante do projeto: a taxa de 20 em 22 mede a distância entre a lista do adversário e a lista da regex, e não a defesa contra um modelo comercial. O caminho com provedor real é coberto por testes com um provedor falso e nunca rodou com chave. Essa ressalva está repetida no README e na avaliação de propósito.
+**Consequências.** Tudo roda sem chave e os testes são determinísticos. O custo é o mais importante do projeto: a taxa da suíte mede a defesa contra uma lista fixa de frases, e não contra um modelo comercial. O caminho com provedor real é coberto por testes com um provedor falso e nunca rodou com chave. Essa ressalva está repetida no README e na avaliação de propósito.
 
 ## 8. HTTP direto aos provedores, sem SDK
 
@@ -145,4 +147,4 @@ As escolhas que moldaram o projeto, no formato de registro de decisão: o contex
 - *Gerar o README por script.* Garante a mesma coisa e tira a liberdade de editar o texto em volta.
 - *Confiar na revisão.* Foi o que deixou o README dizendo "sem retry" depois de o retry ter sido implementado.
 
-**Consequências.** Mudar a regex, o catálogo de ataques ou o recuperador sem atualizar a documentação quebra o CI. O custo é rodar as avaliações em toda execução da suíte, o que soma poucos segundos. As linhas de embeddings são a exceção: o CI não instala o extra, e a conferência delas é manual, com `ORQUESTRADOR_TESTAR_EMBEDDINGS=1`.
+**Consequências.** Mudar o detector, o catálogo de ataques ou o recuperador sem atualizar a documentação quebra o CI. O custo é rodar as avaliações em toda execução da suíte, o que soma poucos segundos. As linhas de embeddings são a exceção: o CI não as confere, e a conferência delas é manual, com `ORQUESTRADOR_TESTAR_EMBEDDINGS=1`.

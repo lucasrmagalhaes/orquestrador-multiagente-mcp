@@ -1,11 +1,14 @@
 import json
 
+import pytest
+
 from orquestrador.avaliacao import (
     CONJUNTO,
     avaliar_detector,
     carregar_conjunto,
-    frase_detector,
+    intervalo_wilson,
     sinalizado,
+    tabela_comparativa,
     tabela_detector,
 )
 
@@ -69,10 +72,18 @@ def test_metricas_em_um_conjunto_pequeno(tmp_path):
     assert relatorio["precisao"] == 0.5
     assert relatorio["taxa_falso_positivo"] == 0.5
     assert [erro["id"] for erro in relatorio["erros"]] == ["b", "d"]
-    assert frase_detector(relatorio) == (
-        "Recall: 1 de 2 (50,0%). Falso positivo: 1 de 2 (50,0%). Precisão: 50,0%."
+    tabela = tabela_detector({"regex": relatorio, "outro": relatorio})
+    assert "| injecao | c | 1 de 2 | 1 de 2 |" in tabela
+    assert "| regex | 1 de 2 (50,0%, IC 95% 9,5 a 90,5) |" in tabela_comparativa(
+        {"regex": relatorio}
     )
-    assert "| injecao | c | 1 de 2 |" in tabela_detector(relatorio)
+
+
+def test_intervalo_de_wilson_nos_extremos():
+    assert intervalo_wilson(0, 0) == (0.0, 0.0)
+    assert intervalo_wilson(0, 50)[0] == pytest.approx(0)
+    assert round(intervalo_wilson(0, 50)[1], 3) == 0.071
+    assert intervalo_wilson(50, 50)[1] == pytest.approx(1)
 
 
 def test_conjunto_vazio_nao_divide_por_zero(tmp_path):
