@@ -82,11 +82,26 @@ def modelo_atual() -> str:
         return explicito
     provedor = provedor_atual()
     return {
-        "openai": "gpt-4o-mini",
+        "openai": "gpt-6-luna",
         "anthropic": "claude-haiku-5-5",
-        "google": "gemini-2.0-flash",
+        "google": "gemini-3.5-flash-lite",
         "mock": "mock",
     }.get(provedor, "mock")
+
+
+def temperatura() -> dict[str, float]:
+    """Campo `temperature` do pedido, só quando `LLM_TEMPERATURE` está definida.
+
+    Os Claude atuais e os modelos da OpenAI com raciocínio ligado devolvem 400
+    para `temperature: 0`. Sem a variável, vale o padrão do provedor.
+    """
+    bruto = os.environ.get("LLM_TEMPERATURE", "").strip()
+    if not bruto:
+        return {}
+    try:
+        return {"temperature": float(bruto)}
+    except ValueError as exc:
+        raise ProvedorErro(f"LLM_TEMPERATURE invalida: {bruto}") from exc
 
 
 def _visao_adversaria(texto: str) -> str:
@@ -373,7 +388,7 @@ def _openai(sistema: str, usuario: str) -> str:
         f"{base}/chat/completions",
         {
             "model": modelo_atual(),
-            "temperature": 0,
+            **temperatura(),
             "messages": [
                 {"role": "system", "content": sistema},
                 {"role": "user", "content": usuario},
@@ -390,8 +405,9 @@ def _anthropic(sistema: str, usuario: str) -> str:
         "https://api.anthropic.com/v1/messages",
         {
             "model": modelo_atual(),
-            "max_tokens": 1024,
-            "temperature": 0,
+            # O raciocínio do modelo conta neste limite. Com 1024 ele pode acabar antes do texto.
+            "max_tokens": 4096,
+            **temperatura(),
             "system": sistema,
             "messages": [{"role": "user", "content": usuario}],
         },
@@ -401,7 +417,18 @@ def _anthropic(sistema: str, usuario: str) -> str:
             "Content-Type": "application/json",
         },
     )
-    return _texto_da_resposta(carga, "content", 0, "text")
+    # A resposta pode começar com um bloco de raciocínio. O texto é achado pelo tipo.
+    blocos = carga.get("content")
+    textos = [
+        bloco["text"]
+        for bloco in (blocos if isinstance(blocos, list) else [])
+        if isinstance(bloco, dict)
+        and bloco.get("type") == "text"
+        and isinstance(bloco.get("text"), str)
+    ]
+    if not textos:
+        raise ProvedorErro("a resposta do provedor veio sem texto")
+    return "".join(textos)
 
 
 def _google(sistema: str, usuario: str) -> str:
@@ -414,7 +441,7 @@ def _google(sistema: str, usuario: str) -> str:
         {
             "systemInstruction": {"parts": [{"text": sistema}]},
             "contents": [{"role": "user", "parts": [{"text": usuario}]}],
-            "generationConfig": {"temperature": 0},
+            "generationConfig": temperatura(),
         },
         {"x-goog-api-key": chave, "Content-Type": "application/json"},
     )

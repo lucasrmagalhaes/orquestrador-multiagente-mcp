@@ -189,3 +189,14 @@ Feita no mesmo dia, com foco em documentação. Os números de teste desta seç�
 - Os horários e identificadores nos exemplos são os da execução em que foram coletados. Os exemplos do README que vieram das rodadas anteriores não foram coletados de novo quando a saída não mudou.
 - O que ficou de fora nas rodadas anteriores continua de fora: rodar com um modelo comercial, construir a imagem Docker e executar o Makefile.
 
+## Revisão de 23/12/2026: caminho com provedor real
+
+Os três provedores reais estavam quebrados com a configuração padrão, e nenhum teste mostrava isso, porque o caminho nunca rodou com chave:
+
+- **Google:** o modelo padrão, `gemini-2.0-flash`, foi desligado em 01/06/2026.
+- **Anthropic:** o pedido mandava `temperature: 0`, que o `claude-haiku-5-5` recusa com erro 400. Sem esse campo, a leitura ainda falharia quando a resposta começasse com um bloco de raciocínio, porque o código lia o primeiro bloco como texto.
+- **OpenAI:** o `gpt-4o-mini` sai do ar em 14/01/2027, e o substituto indicado recusa `temperature` com o raciocínio ligado.
+
+O que mudou: modelos padrão atuais, `temperature` só quando `LLM_TEMPERATURE` está definida, texto da Anthropic achado pelo tipo do bloco e limite de saída de 4096 tokens, já que o raciocínio conta nele.
+
+**Não verificado:** nenhuma chamada com chave real foi feita. Os nomes e os parâmetros foram conferidos na documentação dos provedores.

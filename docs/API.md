@@ -256,7 +256,8 @@ Todas são opcionais. O `.env.example` tem a lista com placeholders. O processo 
 | Variável | Padrão | Efeito |
 | --- | --- | --- |
 | `LLM_PROVIDER` | `mock` | `mock`, `openai`, `anthropic` ou `google` |
-| `LLM_MODEL` | por provedor | Nome do modelo |
+| `LLM_MODEL` | por provedor | Nome do modelo. Padrão: `gpt-6-luna`, `claude-haiku-5-5` ou `gemini-3.5-flash-lite` |
+| `LLM_TEMPERATURE` | vazia | Se definida, vai no pedido. Os Claude atuais e os modelos da OpenAI com raciocínio ligado recusam valores fora do padrão |
 | `LLM_TENTATIVAS` | `3` | Tentativas por chamada em 429, 5xx e falha de rede |
 | `LLM_BASE_URL` | API da OpenAI | Endpoint compatível com a API da OpenAI |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY` | vazio | Chave do provedor escolhido. Sem ela, o pedido falha com erro de chave ausente |
