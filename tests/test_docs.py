@@ -66,8 +66,6 @@ def test_links_internos_apontam_para_algo_que_existe():
 def test_todo_documento_de_docs_e_citado_no_readme():
     readme = (RAIZ / "README.md").read_text(encoding="utf-8")
     for documento in (RAIZ / "docs").glob("*.md"):
-        if documento.name == "PORTAR-PARA-PRIVADO.md":
-            continue  # nota de manutenção do autor, fora do índice
         assert f"docs/{documento.name}" in readme, documento.name
 
 

@@ -1,6 +1,6 @@
 # Auditoria do repositório
 
-Leitura feita em 2026-12-04, no papel de quem avalia o repositório para uma vaga de AI Engineer: README, estrutura, testes, CI, código e honestidade dos números, nessa ordem.
+Leitura feita em 2026-12-04, nesta ordem: README, estrutura, testes, CI, código e honestidade dos números.
 
 ## Estado encontrado
 
