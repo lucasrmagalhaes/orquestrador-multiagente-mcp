@@ -321,7 +321,7 @@ def test_teto_de_ferramentas_vale_mesmo_para_leitura_permitida():
     assert decisao.motivo == "teto de ferramentas atingido"
 
 
-@pytest.mark.parametrize("controle", ["\x00", "\x0b", "\x0c", "\x0e", "\x1b", "\x7f"])
+@pytest.mark.parametrize("controle", ["\x00", "\x0b", "\x0c", "\x0e", "\x1b", "\x7f", "\r"])
 def test_crlf_passa_mas_os_demais_controles_continuam_recusados(controle):
     consulta = f"deploy?\r\nE {controle}rollback?"
     decisao = avaliar_ferramenta("notas", "buscar_notas", 0, {"consulta": consulta})
