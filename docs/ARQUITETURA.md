@@ -266,6 +266,6 @@ Com `LLM_PROVIDER` em `openai`, `anthropic` ou `google`, o grafo é o mesmo. Mud
 
 O prompt de escolha lista a assinatura de cada ferramenta, tirada das funções em `ferramentas.py`. Os argumentos que o modelo devolve são validados contra essa assinatura antes da chamada: com argumento faltando ou sobrando, a chamada não chega ao servidor.
 
-As chamadas são HTTP direto, por `urllib`, sem SDK. Limite de taxa (429), erro 5xx e falha de rede são repetidos até `LLM_TENTATIVAS` vezes (3 por padrão), com espera crescente e respeito ao `Retry-After`.
+As chamadas são HTTP direto, por `urllib`, sem SDK. Na Anthropic, o padrão é o `claude-sonnet-5-6`, com raciocínio adaptativo e esforço `low`. O corpo do pedido sai de `corpo_anthropic` em `llm.py`, que só manda `thinking` e `output_config` aos modelos que os aceitam. Limite de taxa (429), erro 5xx e falha de rede são repetidos até `LLM_TENTATIVAS` vezes (3 por padrão), com espera crescente e respeito ao `Retry-After`.
 
 Esse caminho é coberto por `tests/test_provedor_real.py` com um provedor falso de respostas roteirizadas. Ele nunca rodou com uma chave de verdade. O motivo e o custo dessa escolha estão em [DECISOES.md](DECISOES.md#7-mock-como-provedor-padrão).

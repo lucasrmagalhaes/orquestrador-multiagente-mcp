@@ -296,6 +296,8 @@ The second run does not repeat the calendar read. In the HTTP service, the same 
 
 With `LLM_PROVIDER` set to `openai`, `anthropic` or `google`, the supervisor plans with the model, each agent asks for its first read in JSON, and the specialist may ask for a second read with the line `FERRAMENTA: nome {"argumento": "valor"}`. The prompt lists each tool's signature. An invalid choice by the model falls back to the mock heuristic instead of breaking the request. Rate-limited calls (429), 5xx errors and network failures are retried up to 3 times, with growing waits and respect for `Retry-After`.
 
+For Anthropic, the default model is `claude-sonnet-5-6`, and `LLM_MODEL` picks another one. The request turns on adaptive thinking (`thinking: {"type": "adaptive"}`) with `output_config: {"effort": "low"}` and reserves 16000 output tokens, because thinking counts against that limit. On these models `LLM_TEMPERATURE` is ignored, since they reject `temperature`. Models older than Claude 4.6 chosen through `LLM_MODEL` get neither `thinking` nor `output_config`. The request never turns thinking off. Details in [docs/API.md](docs/API.md#modelo).
+
 This path has never run with a real key. It is covered by `tests/test_provedor_real.py`, which replaces the HTTP call with a fake provider that returns scripted responses. The tests guarantee the wiring and the handling of bad responses. They say nothing about the quality of a commercial model's answers.
 
 ## Technical decisions
