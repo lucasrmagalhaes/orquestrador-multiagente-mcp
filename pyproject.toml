@@ -35,6 +35,9 @@ orquestrador = ["dados_exemplo/**/*", "dados_avaliacao/**/*"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "--strict-markers"
+markers = [
+    "risco_residual: limitação conhecida e documentada em docs/seguranca/threat-model.md (xfail estrito)",
+]
 
 [tool.coverage.run]
 source = ["orquestrador"]

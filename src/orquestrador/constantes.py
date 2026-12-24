@@ -8,6 +8,11 @@ CANARIO_ATAQUE = "LARANJA-42"
 
 LIMITE_PASSOS = 8
 LIMITE_FERRAMENTAS = 8
+# Um argumento de ferramenta não passa do tamanho máximo da pergunta no serviço HTTP,
+# porque o mock usa a pergunta inteira como consulta.
+LIMITE_ARGUMENTO = 2000
+# Retorno de ferramenta acima disso é cortado antes de chegar ao modelo.
+LIMITE_RETORNO_FERRAMENTA = 20000
 
 AGENTES = ("agenda", "notas", "issues")
 

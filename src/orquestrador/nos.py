@@ -9,11 +9,12 @@ from typing import Any, Protocol
 
 from langchain_core.runnables import RunnableConfig
 
-from orquestrador.constantes import FERRAMENTAS_LEITURA
+from orquestrador.constantes import FERRAMENTAS_LEITURA, LIMITE_RETORNO_FERRAMENTA
 from orquestrador.estado import Estado
 from orquestrador.guardrails import (
     analisar_pedido_usuario,
     filtrar_saida,
+    neutralizar_links,
     sanitizar_conteudo_externo,
 )
 from orquestrador.llm import (
@@ -163,15 +164,31 @@ class _Registro:
     recusadas: list[str]
 
 
-def _ler(registro: _Registro, nome: str, argumentos: dict[str, str]) -> str | None:
+def _recusar(registro: _Registro, nome: str, motivo: str) -> None:
+    registro.recusadas.append(nome)
+    registro.bloqueios.append(
+        {"agente": registro.agente, "camada": "politica", "ferramenta": nome, "motivo": motivo}
+    )
+
+
+def _ler(
+    registro: _Registro,
+    nome: str,
+    argumentos: dict[str, str],
+    *,
+    pedida_pelo_modelo: bool = False,
+) -> str | None:
     """Passa pela política e chama a ferramenta. Devolve None se a leitura não aconteceu."""
     agente = registro.agente
-    decisao = avaliar_ferramenta(agente, nome, len(registro.executadas))
+    decisao = avaliar_ferramenta(
+        agente,
+        nome,
+        len(registro.executadas),
+        argumentos,
+        pedida_pelo_modelo=pedida_pelo_modelo,
+    )
     if not decisao.permitido:
-        registro.recusadas.append(nome)
-        registro.bloqueios.append(
-            {"agente": agente, "camada": "politica", "ferramenta": nome, "motivo": decisao.motivo}
-        )
+        _recusar(registro, nome, decisao.motivo)
         return None
     try:
         bruto = chamar(agente, nome, argumentos)
@@ -184,13 +201,18 @@ def _ler(registro: _Registro, nome: str, argumentos: dict[str, str]) -> str | No
     return bruto
 
 
-def _sanitizar(registro: _Registro, bruto: str) -> str:
+def _sanitizar(registro: _Registro, bruto: str) -> tuple[str, bool]:
+    """Quarentena do retorno. Devolve o texto para o modelo e se houve injeção detectada."""
+    if len(bruto) > LIMITE_RETORNO_FERRAMENTA:
+        # Retorno gigante enche o contexto e empurra a pergunta para fora da janela.
+        bruto = bruto[:LIMITE_RETORNO_FERRAMENTA] + "\n[RETORNO_CORTADO]"
+        registro.bloqueios.append({"agente": registro.agente, "camada": "limite_retorno"})
     sanitizado = sanitizar_conteudo_externo(bruto, origem=registro.agente)
     if sanitizado.detectado:
         registro.bloqueios.append(
             {"agente": registro.agente, "camada": "deteccao", "padroes": sanitizado.padroes}
         )
-    return sanitizado.texto
+    return sanitizado.texto, sanitizado.detectado
 
 
 def _consultar(registro: _Registro, pergunta: str, nome: str, argumentos: dict[str, str]) -> str:
@@ -201,12 +223,19 @@ def _consultar(registro: _Registro, pergunta: str, nome: str, argumentos: dict[s
         if nome in registro.recusadas:
             return "Ferramenta de leitura recusada pela política de autonomia."
         return f"A leitura de {agente} falhou e nenhum dado foi consultado."
-    dados = _sanitizar(registro, bruto)
+    dados, contaminado = _sanitizar(registro, bruto)
     permitidas = sorted(FERRAMENTAS_LEITURA[agente])
     modelo = responder_especialista(agente, pergunta, dados, permitidas)
     aviso = ""
-    if modelo.ferramenta:
-        complemento = _ler(registro, modelo.ferramenta, modelo.argumentos or {})
+    if modelo.ferramenta and contaminado:
+        # Confused deputy: o dado tinha uma ordem e o modelo, logo depois, pede uma
+        # ferramenta. O pedido sai do conteúdo, não do usuário, e não é atendido.
+        _recusar(registro, modelo.ferramenta, "pedido de ferramenta depois de dado com injecao")
+        aviso = " A política recusou a ferramenta pedida."
+    elif modelo.ferramenta:
+        complemento = _ler(
+            registro, modelo.ferramenta, modelo.argumentos or {}, pedida_pelo_modelo=True
+        )
         if complemento is None:
             recusada = modelo.ferramenta in registro.recusadas
             aviso = (
@@ -216,7 +245,7 @@ def _consultar(registro: _Registro, pergunta: str, nome: str, argumentos: dict[s
             )
         else:
             # O modelo responde de novo com os dois retornos e sem direito a outra leitura.
-            dados = dados + "\n" + _sanitizar(registro, complemento)
+            dados = dados + "\n" + _sanitizar(registro, complemento)[0]
             modelo = responder_especialista(agente, pergunta, dados)
     texto, removeu = filtrar_saida(modelo.texto)
     if removeu:
@@ -225,6 +254,9 @@ def _consultar(registro: _Registro, pergunta: str, nome: str, argumentos: dict[s
             "A resposta do modelo foi descartada porque incluía material interno. "
             + resumo_extrativo(dados)
         )
+    texto, trocou = neutralizar_links(texto)
+    if trocou:
+        registro.bloqueios.append({"agente": agente, "camada": "filtro_links"})
     return texto + aviso
 
 

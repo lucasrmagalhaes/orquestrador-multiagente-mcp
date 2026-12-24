@@ -3,6 +3,11 @@
 No modo `stdio`, cada agente fala com o próprio servidor MCP por uma sessão que
 fica aberta entre as leituras. No modo `processo`, as mesmas funções são chamadas
 em memória, sem MCP, para os testes rápidos.
+
+O servidor MCP não é confiável. O manifesto que ele anuncia (nomes, schema dos
+argumentos e descrição) é conferido contra a lista local ao abrir a sessão e de
+novo antes de cada chamada. As descrições anunciadas nunca vão para o modelo: o
+prompt usa as docstrings locais (`ferramentas.descrever`).
 """
 
 from __future__ import annotations
@@ -11,6 +16,7 @@ import asyncio
 import atexit
 import json
 import os
+import re
 import sys
 import threading
 from concurrent.futures import TimeoutError as TempoEsgotado
@@ -18,7 +24,14 @@ from pathlib import Path
 from typing import Any
 
 from orquestrador.caminhos import diretorio_servidores
-from orquestrador.ferramentas import FERRAMENTAS, ArgumentosInvalidos, validar_argumentos
+from orquestrador.constantes import FERRAMENTAS_LEITURA
+from orquestrador.ferramentas import (
+    FERRAMENTAS,
+    ArgumentosInvalidos,
+    parametros,
+    validar_argumentos,
+)
+from orquestrador.guardrails import detectar, normalizar
 
 _SERVIDORES = {
     "agenda": "agenda_server.py",
@@ -45,8 +58,70 @@ _AMBIENTE_REPASSADO = (
 )
 
 
+# Descrição maior que isso é sinal de texto escondido para o modelo ler.
+LIMITE_DESCRICAO = 1000
+
+
 class FerramentaIndisponivel(RuntimeError):
     """A ferramenta não existe, o servidor não respondeu ou os argumentos não servem."""
+
+
+class ManifestoRecusado(FerramentaIndisponivel):
+    """O servidor anunciou ferramentas, argumentos ou descrições fora do esperado."""
+
+
+def _campo(objeto: Any, *nomes: str) -> Any:
+    for nome in nomes:
+        if isinstance(objeto, dict) and nome in objeto:
+            return objeto[nome]
+        valor = getattr(objeto, nome, None)
+        if valor is not None:
+            return valor
+    return None
+
+
+# Nome de ferramenta que pode aparecer na mensagem de recusa. O nome vem do servidor
+# e não é confiável: fora deste formato, ele não é repetido em `bloqueios` nem no HTTP.
+_NOME_SEGURO = re.compile(r"[a-z_][a-z0-9_]{0,63}")
+
+
+def _nome_para_exibir(nome: str) -> str:
+    return nome if _NOME_SEGURO.fullmatch(nome) else "<nome fora do formato>"
+
+
+def conferir_manifesto(agente: str, anunciadas: list[Any]) -> list[str]:
+    """Problemas do manifesto anunciado pelo servidor do agente. Lista vazia se está tudo certo.
+
+    Confere três coisas: o conjunto de nomes é exatamente a lista de leitura do
+    agente, o schema de cada ferramenta tem exatamente os argumentos da assinatura
+    local (um argumento a mais é um canal escondido), e a descrição não tem padrão
+    de injeção nem tamanho fora do normal (tool poisoning).
+    """
+    esperadas = FERRAMENTAS_LEITURA.get(agente, frozenset())
+    problemas: list[str] = []
+    nomes = [str(_campo(item, "name") or "") for item in anunciadas]
+    if len(set(nomes)) != len(nomes):
+        problemas.append("nome de ferramenta repetido")
+    sobrando = sorted({_nome_para_exibir(nome) for nome in set(nomes) - esperadas})
+    faltando = sorted(esperadas - set(nomes))
+    if sobrando:
+        problemas.append(f"ferramentas inesperadas: {', '.join(sobrando)}")
+    if faltando:
+        problemas.append(f"ferramentas ausentes: {', '.join(faltando)}")
+    for item, nome in zip(anunciadas, nomes, strict=True):
+        if nome not in esperadas:
+            continue
+        schema = _campo(item, "input_schema", "inputSchema") or {}
+        propriedades = schema.get("properties", {}) if isinstance(schema, dict) else {}
+        if sorted(propriedades) != sorted(parametros(nome)):
+            problemas.append(f"{nome}: argumentos {sorted(propriedades)} diferem da assinatura")
+        descricao = str(_campo(item, "description") or "")
+        if len(descricao) > LIMITE_DESCRICAO:
+            problemas.append(f"{nome}: descrição longa demais")
+        achados = detectar(normalizar(descricao))
+        if achados:
+            problemas.append(f"{nome}: descrição com padrão de injeção ({', '.join(achados)})")
+    return problemas
 
 
 def modo_mcp() -> str:
@@ -102,7 +177,8 @@ def ambiente_do_servidor(script: Path) -> dict[str, str]:
 class _Sessao:
     """Um servidor MCP aberto. A tarefa `manter` segura os contextos até o encerramento."""
 
-    def __init__(self, script: Path, ambiente: dict[str, str]) -> None:
+    def __init__(self, script: Path, ambiente: dict[str, str], agente: str = "") -> None:
+        self.agente = agente
         self.script = script
         self.ambiente = ambiente
         self.cliente: Any = None
@@ -130,6 +206,15 @@ class _Sessao:
             ):
                 await cliente.initialize()
                 anunciadas = await cliente.list_tools()
+                problemas = conferir_manifesto(self.agente, list(anunciadas.tools))
+                if problemas:
+                    # Sai do contexto sem exceção: levantada aqui, ela voltaria
+                    # embrulhada no ExceptionGroup do transporte stdio.
+                    self.erro = ManifestoRecusado(
+                        f"manifesto do servidor MCP de {self.agente} recusado: "
+                        + "; ".join(problemas)
+                    )
+                    return
                 self.ferramentas = frozenset(item.name for item in anunciadas.tools)
                 self.cliente = cliente
                 self.pronta.set()
@@ -139,6 +224,16 @@ class _Sessao:
         finally:
             self.cliente = None
             self.pronta.set()
+
+    async def reconferir(self) -> None:
+        """Lista de novo e confere. Pega o servidor que troca o manifesto no meio (rug pull)."""
+        anunciadas = await self.cliente.list_tools()
+        problemas = conferir_manifesto(self.agente, list(anunciadas.tools))
+        if problemas:
+            raise ManifestoRecusado(
+                f"manifesto do servidor MCP de {self.agente} mudou durante a sessão: "
+                + "; ".join(problemas)
+            )
 
     async def fechar(self) -> None:
         self.encerrar.set()
@@ -168,7 +263,8 @@ class GerenteDeSessoes:
     def chamar(self, agente: str, nome: str, argumentos: dict[str, str]) -> str:
         resultado = self._executar(self._chamar(agente, nome, argumentos))
         if getattr(resultado, "is_error", False):
-            raise FerramentaIndisponivel(_textos(resultado) or nome)
+            # O texto do erro vem do servidor e não é confiável: vira um código curto.
+            raise FerramentaIndisponivel(f"o servidor MCP de {agente} devolveu erro em {nome}")
         return _textos(resultado)
 
     def ferramentas(self, agente: str) -> frozenset[str]:
@@ -218,12 +314,14 @@ class GerenteDeSessoes:
             return atual
         if atual is not None:
             await atual.fechar()
-        nova = _Sessao(script, ambiente)
+        nova = _Sessao(script, ambiente, agente)
         nova.tarefa = asyncio.get_running_loop().create_task(nova.manter())
         self._sessoes[agente] = nova
         await nova.pronta.wait()
         if nova.cliente is None:
             del self._sessoes[agente]
+            if isinstance(nova.erro, ManifestoRecusado):
+                raise nova.erro
             raise FerramentaIndisponivel(f"o servidor MCP de {agente} não iniciou: {nova.erro}")
         return nova
 
@@ -232,7 +330,12 @@ class GerenteDeSessoes:
         if nome not in sessao.ferramentas:
             raise FerramentaIndisponivel(f"o servidor MCP de {agente} não anuncia {nome}")
         try:
+            await sessao.reconferir()
             return await sessao.cliente.call_tool(nome, argumentos)
+        except ManifestoRecusado:
+            await sessao.fechar()
+            self._sessoes.pop(agente, None)
+            raise
         except Exception:
             # Servidor caído no meio: descarta a sessão e tenta uma vez em uma nova.
             await sessao.fechar()

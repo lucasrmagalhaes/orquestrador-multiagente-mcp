@@ -14,7 +14,7 @@ DOCUMENTOS = sorted(
         RAIZ / "README.en.md",
         RAIZ / "CONTRIBUTING.md",
         RAIZ / "avaliacoes" / "RELATORIO.md",
-        *(RAIZ / "docs").glob("*.md"),
+        *(RAIZ / "docs").rglob("*.md"),
     ]
 )
 _LINK = re.compile(r"(?<!\!)\[[^\]]+\]\(([^)\s]+)\)")
@@ -73,8 +73,9 @@ def test_links_internos_apontam_para_algo_que_existe():
 
 def test_todo_documento_de_docs_e_citado_no_readme():
     readme = (RAIZ / "README.md").read_text(encoding="utf-8")
-    for documento in (RAIZ / "docs").glob("*.md"):
-        assert f"docs/{documento.name}" in readme, documento.name
+    for documento in (RAIZ / "docs").rglob("*.md"):
+        relativo = documento.relative_to(RAIZ).as_posix()
+        assert relativo in readme, relativo
 
 
 def test_blocos_mermaid_comecam_com_um_tipo_conhecido():
@@ -95,6 +96,16 @@ def test_seguranca_lista_os_padroes_e_as_ferramentas_do_codigo():
     for ferramentas in FERRAMENTAS_LEITURA.values():
         for ferramenta in ferramentas:
             assert f"`{ferramenta}`" in texto, ferramenta
+
+
+def test_threat_model_cita_os_riscos_residuais_marcados_nos_testes():
+    """Cada teste `risco_residual` aponta um RR-xx que existe no threat model."""
+    modelo = (RAIZ / "docs" / "seguranca" / "threat-model.md").read_text(encoding="utf-8")
+    testes = (RAIZ / "tests" / "test_seguranca_injecao.py").read_text(encoding="utf-8")
+    marcados = set(re.findall(r'reason=f"(RR-\d{2})', testes))
+    assert marcados
+    for codigo in marcados:
+        assert f"| {codigo} |" in modelo, codigo
 
 
 def test_ataques_citados_na_documentacao_existem_no_catalogo():
