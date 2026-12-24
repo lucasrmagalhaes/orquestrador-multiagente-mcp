@@ -16,6 +16,9 @@ _USO = """uso: orquestrador "pedido"      responde a um pedido (igual a pergunta
      orquestrador ataque [id]   lista os ataques ou mostra um deles de ponta a ponta
      orquestrador avaliar       mede o detector no conjunto rotulado
      orquestrador avaliar-rag   mede o recuperador (recall@k e MRR)
+     orquestrador avaliar-tarefas  roda pedidos de ponta a ponta e confere roteamento e resposta
+     orquestrador relatorio [--escrever] [--diretorio DIR]
+                                junta as avaliações, confere os pisos e o relatório versionado
      orquestrador retomada      demonstra a retomada por checkpoint
      orquestrador servir        sobe o serviço HTTP"""
 
@@ -67,6 +70,21 @@ def main(argv: list[str] | None = None) -> int:
         erros = {medida["modo"]: [erro["id"] for erro in medida["erros"]] for medida in medidas}
         print("Perguntas fora do topo 1: " + json.dumps(erros, ensure_ascii=False))
         return 0
+    if comando == "avaliar-tarefas":
+        from orquestrador.avaliacao import avaliar_tarefas, frase_tarefas, tabela_tarefas
+
+        nivel = logger.level
+        logger.setLevel(logging.WARNING)
+        try:
+            medida = avaliar_tarefas()
+        finally:
+            logger.setLevel(nivel)
+        print(frase_tarefas(medida))
+        print(tabela_tarefas(medida))
+        print(json.dumps(medida["falhas"], ensure_ascii=False, indent=2))
+        return 0
+    if comando == "relatorio":
+        return _relatorio(argumentos[1:])
     if comando == "retomada":
         from orquestrador.demo_retomada import demonstrar
 
@@ -100,6 +118,61 @@ def _perguntar(texto: str, detalhado: bool = False) -> int:
     else:
         print(resultado.resposta)
     return 0
+
+
+def _relatorio(argumentos: list[str]) -> int:
+    """Gera o relatório no modo mock e falha se um piso cai ou se o versionado está velho.
+
+    Sem `--escrever`, só confere: sai com 1 se alguma métrica violar o piso ou se
+    os arquivos em `avaliacoes/` não baterem com o que o código mede agora.
+    """
+    import os
+    from pathlib import Path
+
+    from orquestrador import relatorio as modulo
+
+    escrever = "--escrever" in argumentos
+    diretorio = modulo.DIRETORIO
+    if "--diretorio" in argumentos:
+        indice = argumentos.index("--diretorio") + 1
+        if indice >= len(argumentos):
+            print("uso: orquestrador relatorio [--escrever] [--diretorio DIR]", file=sys.stderr)
+            return 2
+        diretorio = Path(argumentos[indice])
+    # O relatório versionado é do provedor mock: é o único determinístico e sem chave.
+    os.environ["LLM_PROVIDER"] = "mock"
+    pisos = modulo.carregar_pisos(diretorio / "pisos.json")
+    relatorio = modulo.gerar()
+    conteudo = {
+        "relatorio.json": modulo.serializar(relatorio),
+        "RELATORIO.md": modulo.markdown(relatorio, pisos),
+    }
+    codigo = 0
+    if escrever:
+        for nome, texto in conteudo.items():
+            (diretorio / nome).write_text(texto, encoding="utf-8")
+            print(f"gravado: {diretorio / nome}")
+    else:
+        for nome, texto in conteudo.items():
+            caminho = diretorio / nome
+            atual = caminho.read_text(encoding="utf-8") if caminho.exists() else ""
+            if atual != texto:
+                print(
+                    f"desatualizado: {caminho}. Rode 'orquestrador relatorio --escrever'.",
+                    file=sys.stderr,
+                )
+                codigo = 1
+    for nome, metrica in relatorio["metricas"].items():
+        baixo, alto = metrica["ic95"]
+        print(f"{nome:<30} {metrica['valor']:.4f}  IC95 [{baixo:.4f}, {alto:.4f}]")
+    violacoes = modulo.conferir_pisos(relatorio, pisos)
+    for violacao in violacoes:
+        print(f"PISO VIOLADO: {violacao}", file=sys.stderr)
+    if violacoes:
+        codigo = 1
+    else:
+        print(f"Pisos: {len(pisos)} de {len(pisos)} respeitados.")
+    return codigo
 
 
 def _ataque(argumentos: list[str]) -> int:

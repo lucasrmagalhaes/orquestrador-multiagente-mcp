@@ -8,7 +8,15 @@ from orquestrador.constantes import FERRAMENTAS_LEITURA
 from orquestrador.guardrails import _PADROES
 
 RAIZ = Path(__file__).resolve().parents[1]
-DOCUMENTOS = sorted([RAIZ / "README.md", RAIZ / "CONTRIBUTING.md", *(RAIZ / "docs").glob("*.md")])
+DOCUMENTOS = sorted(
+    [
+        RAIZ / "README.md",
+        RAIZ / "README.en.md",
+        RAIZ / "CONTRIBUTING.md",
+        RAIZ / "avaliacoes" / "RELATORIO.md",
+        *(RAIZ / "docs").glob("*.md"),
+    ]
+)
 _LINK = re.compile(r"(?<!\!)\[[^\]]+\]\(([^)\s]+)\)")
 _TITULO = re.compile(r"^#{1,6}\s+(.*?)\s*$", re.MULTILINE)
 _CERCA = re.compile(r"```.*?```", re.DOTALL)

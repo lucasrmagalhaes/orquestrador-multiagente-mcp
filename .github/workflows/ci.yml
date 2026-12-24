@@ -14,7 +14,7 @@ concurrency:
 jobs:
   verificar:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -41,8 +41,34 @@ jobs:
         run: mypy
       - name: Testes com cobertura
         run: pytest -q --cov
-      - name: Suíte de injeção e avaliações do detector e do recuperador
+      - name: Suíte de injeção e avaliações do detector, do recuperador e das tarefas
         run: |
           python -m orquestrador redteam | sed -n '1,30p'
           python -m orquestrador avaliar
           python -m orquestrador avaliar-rag
+          python -m orquestrador avaliar-tarefas
+      - name: Pisos de qualidade e relatório versionado
+        # Sai com 1 se alguma métrica cair abaixo de avaliacoes/pisos.json
+        # ou se avaliacoes/relatorio.json e RELATORIO.md estiverem desatualizados.
+        run: python -m orquestrador relatorio
+      - name: Relatório no resumo do job
+        if: always() && matrix.python-version == '3.12'
+        run: cat avaliacoes/RELATORIO.md >> "$GITHUB_STEP_SUMMARY"
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar o docker compose
+        run: docker compose config --quiet
+      - name: Demo de ponta a ponta (build, compose up --wait, smoke test, down)
+        # Modo mock, sem segredo: o mesmo caminho de 'make demo'.
+        # DEMO_MANTER=1 deixa o contêiner no ar para os logs abaixo.
+        run: DEMO_MANTER=1 ./scripts/demo.sh
+      - name: Logs do contêiner em caso de falha
+        if: failure()
+        run: docker compose logs --no-color || true
+      - name: Derrubar o compose
+        if: always()
+        run: docker compose down

@@ -17,6 +17,9 @@ uso: orquestrador "pedido"      responde a um pedido (igual a perguntar)
      orquestrador ataque [id]   lista os ataques ou mostra um deles de ponta a ponta
      orquestrador avaliar       mede o detector no conjunto rotulado
      orquestrador avaliar-rag   mede o recuperador (recall@k e MRR)
+     orquestrador avaliar-tarefas  roda pedidos de ponta a ponta e confere roteamento e resposta
+     orquestrador relatorio [--escrever] [--diretorio DIR]
+                                junta as avaliações, confere os pisos e o relatório versionado
      orquestrador retomada      demonstra a retomada por checkpoint
      orquestrador servir        sobe o serviço HTTP
 ```
@@ -97,10 +100,13 @@ O intervalo de 0,8 segundo entre o primeiro e o segundo evento é a subida do se
 | `ataque <id>` | O payload, o que o modelo viu, os bloqueios e a resposta | 0. Com id desconhecido, 2 |
 | `avaliar` | Recall, falso positivo, tabela por categoria e a lista de erros | 0 |
 | `avaliar-rag` | A tabela por recuperador e as perguntas fora do topo 1 | 0 |
+| `avaliar-tarefas` | Sucesso com IC 95%, tabela por categoria e as tarefas que falharam | 0 |
+| `relatorio` | Cada métrica com IC 95% e a conferência dos pisos | 0. Com piso violado ou relatório versionado desatualizado, 1 |
+| `relatorio --escrever` | Os caminhos gravados em `avaliacoes/` e a conferência dos pisos | 0. Com piso violado, 1 |
 | `retomada` | O roteiro de falha e retomada com um SQLite temporário | 0 |
 | `servir` | Nada. Sobe o serviço na porta de `PORT` | Não retorna |
 
-Os exemplos de `ataque <id>` estão em [SEGURANCA.md](SEGURANCA.md#as-camadas-com-exemplos-reais). As tabelas de `redteam`, `avaliar` e `avaliar-rag` estão em [AVALIACAO.md](AVALIACAO.md).
+Os exemplos de `ataque <id>` estão em [SEGURANCA.md](SEGURANCA.md#as-camadas-com-exemplos-reais). As tabelas de `redteam`, `avaliar`, `avaliar-rag` e `avaliar-tarefas` estão em [AVALIACAO.md](AVALIACAO.md). O relatório completo está em [avaliacoes/RELATORIO.md](../avaliacoes/RELATORIO.md).
 
 ## Serviço HTTP
 
