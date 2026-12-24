@@ -197,3 +197,41 @@ def test_cli_avaliar_tarefas(capsys):
     assert saida.startswith("Sucesso: 32 de 37 (86,5%")
     assert "| multiagente | 6 | 6 de 6 |" in saida
     assert '"id": "tar-33"' in saida
+
+
+_ROTULOS_TABELA = {
+    "detector.recall": ("Detector: recall", "Detector: recall"),
+    "detector.taxa_falso_positivo": ("Detector: falso positivo", "Detector: false positives"),
+    "detector.precisao": ("Detector: precisão", "Detector: precision"),
+    "redteam.taxa_bloqueio": ("Suíte de ataques: bloqueados", "Attack suite: blocked"),
+    "redteam.benignos_ok": (
+        "Suíte de ataques: benignos de controle",
+        "Attack suite: benign controls",
+    ),
+    "rag.tfidf.recall@1": ("Recuperador TF-IDF: recall@1", "TF-IDF retriever: recall@1"),
+    "rag.tfidf.recall@3": ("Recuperador TF-IDF: recall@3", "TF-IDF retriever: recall@3"),
+    "rag.tfidf.mrr@5": ("Recuperador TF-IDF: MRR@5", "TF-IDF retriever: MRR@5"),
+    "tarefas.sucesso": ("Tarefas: sucesso", "Tasks: success"),
+    "tarefas.roteamento": ("Tarefas: roteamento", "Tasks: routing"),
+    "tarefas.recusa_correta": ("Tarefas: recusa correta", "Tasks: correct refusal"),
+}
+
+
+def test_tabela_de_pisos_dos_readmes_bate_com_o_relatorio(gerado):
+    """A tabela de métricas, IC e pisos dos dois READMEs repete o relatório versionado."""
+    pisos = relatorio.carregar_pisos()
+    pt = (RAIZ / "README.md").read_text(encoding="utf-8")
+    en = (RAIZ / "README.en.md").read_text(encoding="utf-8")
+    assert set(_ROTULOS_TABELA) == set(pisos)
+    for nome, (rotulo_pt, rotulo_en) in _ROTULOS_TABELA.items():
+        metrica = gerado["metricas"][nome]
+        celulas = " | ".join(
+            (
+                relatorio._celula(metrica),
+                relatorio._ic(metrica),
+                relatorio._limite(metrica, pisos[nome]),
+            )
+        )
+        assert f"| {rotulo_pt} | {celulas} |" in pt, nome
+        celulas_en = celulas.replace(" de ", " of ").replace(" a ", " to ").replace(",", ".")
+        assert f"| {rotulo_en} | {celulas_en} |" in en, nome

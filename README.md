@@ -335,7 +335,7 @@ O que as camadas de defesa não cobrem está detalhado em [docs/SEGURANCA.md](do
 make verificar
 ```
 
-Roda `ruff check`, `ruff format --check`, `mypy` em modo estrito e `pytest` com cobertura. O CI faz o mesmo em Python 3.11 e 3.12, roda as quatro avaliações e confere os pisos e o relatório versionado com `python -m orquestrador relatorio`. Um segundo job valida o `docker-compose.yml`, constrói a imagem, sobe o compose e roda o smoke test HTTP. Nenhum job usa segredo. Na última execução local: 191 testes, 97% de cobertura de linhas e desvios, mínimo exigido de 90%.
+Roda `ruff check`, `ruff format --check`, `mypy` em modo estrito e `pytest` com cobertura. O CI faz o mesmo em Python 3.11 e 3.12, roda as quatro avaliações e confere os pisos e o relatório versionado com `python -m orquestrador relatorio`. Um segundo job valida o `docker-compose.yml`, constrói a imagem, sobe o compose e roda o smoke test HTTP. Nenhum job usa segredo. Na última execução local: 192 testes, 97% de cobertura de linhas e desvios, mínimo exigido de 90%.
 
 Os testes não usam rede nem chave. Os de integração sobem os três servidores MCP por stdio e conferem que cada servidor anuncia exatamente a lista de leitura do seu agente. O caminho com embeddings é testado com um embutidor falso, e o modelo real não roda no CI. `tests/test_readme.py` roda as quatro avaliações e confere os números deste README, do `README.en.md` e de `docs/AVALIACAO.md`. `tests/test_relatorio.py` confere que o relatório versionado e os badges batem com o código. `tests/test_docs.py` confere os links e as âncoras entre os documentos.
 
