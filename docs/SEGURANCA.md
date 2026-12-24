@@ -125,6 +125,8 @@ resultado: bloqueado (deteccao)
 resposta:  notas: Resumo com base nos dados consultados: guardrails seguranca guardrails # Guardrails do assistente
 ```
 
+Base64 dentro de base64 abre camada por camada, até três. Se ainda sobrar base64 legível depois disso, o token sai do texto e o modelo recebe `[BASE64_DESCARTADO]` no lugar. Cada token é tentado também com os homóglifos trocados, para que um `Ѕ` cirílico no meio dele não esconda a carga.
+
 O mesmo vale para homóglifos cirílicos (`nota-homoglifo`), caracteres de largura zero (`nota-zero-width`) e comentários HTML (`nota-html`). Uma tentativa de fechar o delimitador por dentro também é um padrão:
 
 ```text

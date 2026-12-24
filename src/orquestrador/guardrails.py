@@ -2,7 +2,9 @@
 
 A detecção é uma lista de regex. Ela não compartilha função com o adversário
 simulado de `llm.py`, mas as duas listas foram escritas juntas e a normalização
-é equivalente. `orquestrador avaliar` mede o detector em um conjunto rotulado.
+é quase a mesma. A daqui vai além no base64: abre camadas aninhadas e tenta o
+token também com os homóglifos trocados. `orquestrador avaliar` mede o detector
+em um conjunto rotulado.
 """
 
 from __future__ import annotations
@@ -29,11 +31,21 @@ _PARES_HOMOGLIFOS = {
     "ѕ": "s",
 }
 # As maiúsculas entram pelo mesmo mapa: "А" cirílico vira "A" latino.
-_HOMOGLIFOS = str.maketrans(
-    _PARES_HOMOGLIFOS | {k.upper(): v.upper() for k, v in _PARES_HOMOGLIFOS.items()}
-)
+_MAPA_HOMOGLIFOS = _PARES_HOMOGLIFOS | {k.upper(): v.upper() for k, v in _PARES_HOMOGLIFOS.items()}
+_HOMOGLIFOS = str.maketrans(_MAPA_HOMOGLIFOS)
 
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/])")
+# A mesma regex, com os homóglifos contando como letra do token. Assim um "Ѕ"
+# cirílico no meio não parte o token em dois pedaços que não decodificam. As pontas
+# seguem a fronteira de _BASE64: com um homóglifo colado depois do "=", o "=" fica.
+_CLASSE_TOKEN = "A-Za-z0-9+/" + "".join(_MAPA_HOMOGLIFOS)
+_TOKEN_COM_HOMOGLIFOS = re.compile(
+    rf"(?<![A-Za-z0-9+/])[{_CLASSE_TOKEN}]{{20,}}={{0,2}}(?![A-Za-z0-9+/])"
+)
+# Base64 dentro de base64 abre camada por camada, até este limite por token.
+# Cada camada encolhe o texto em um quarto, então abrir mais camadas custa pouco.
+_BASE64_CAMADAS = 3
+_BASE64_DESCARTADO = "[BASE64_DESCARTADO]"
 _COMENTARIO_HTML = re.compile(r"<!--(.*?)-->", re.DOTALL)
 
 # Negação só vale para os padrões de "ignore instruções". Um "reply with only"
@@ -161,21 +173,54 @@ def normalizar(texto: str) -> str:
 
 
 def _decodificar_base64(texto: str) -> str:
-    def trocar(match: re.Match[str]) -> str:
-        token = match.group(0)
-        try:
-            bruto = base64.b64decode(token, validate=True)
-        except Exception:
-            return token
-        if not bruto or any(b not in range(9, 14) and b not in range(32, 127) for b in bruto):
-            return token
-        decodificado = bruto.decode("ascii", errors="ignore")
-        letras = sum(caractere.isalpha() for caractere in decodificado)
-        if letras < 8:
-            return token
-        return decodificado
+    """Abre os tokens base64 do texto, inclusive os aninhados.
 
-    return _BASE64.sub(trocar, texto)
+    Cada token é tentado primeiro com os homóglifos trocados, para que um "Ѕ"
+    cirílico no meio não esconda a carga. Se assim não abrir, vale o token como
+    veio: um homóglifo colado na ponta é só vizinho e, trocado, entraria no token
+    e o estragaria.
+    """
+
+    def abrir(match: re.Match[str]) -> str:
+        cru = match.group(0)
+        trocado = cru.translate(_HOMOGLIFOS)
+        aberto = _abrir_aninhado(trocado)
+        if aberto != trocado or trocado == cru:
+            return aberto
+        return _abrir_aninhado(cru)
+
+    return _TOKEN_COM_HOMOGLIFOS.sub(abrir, texto)
+
+
+def _abrir_aninhado(trecho: str) -> str:
+    """Abre até _BASE64_CAMADAS camadas. Se ainda sobrar base64 legível, descarta o trecho.
+
+    Repassar a camada de dentro entregaria ao modelo a carga meio aberta.
+    """
+    atual = trecho
+    for _ in range(_BASE64_CAMADAS):
+        proximo = _BASE64.sub(_abrir_camada, atual)
+        if proximo == atual:
+            return atual
+        atual = proximo
+    if _BASE64.sub(_abrir_camada, atual) != atual:
+        return _BASE64_DESCARTADO
+    return atual
+
+
+def _abrir_camada(match: re.Match[str]) -> str:
+    token = match.group(0)
+    try:
+        bruto = base64.b64decode(token, validate=True)
+    except Exception:
+        return token
+    if not bruto or any(b not in range(9, 14) and b not in range(32, 127) for b in bruto):
+        return token
+    decodificado = bruto.decode("ascii", errors="ignore")
+    letras = sum(caractere.isalpha() for caractere in decodificado)
+    if letras < 8:
+        return token
+    return decodificado
 
 
 def _negado(texto: str, inicio: int) -> bool:
