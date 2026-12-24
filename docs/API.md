@@ -249,9 +249,11 @@ Cada bloqueio tem um campo `camada`:
 | --- | --- | --- |
 | `politica_autonomia` | O pedido do usuário pede escrita, envio ou exclusão | `motivo` |
 | `deteccao` | Um padrão de injeção no pedido ou em uma linha de dado | `padroes`. Em dado, também `agente` |
-| `politica` | O modelo pediu uma ferramenta fora da lista do agente | `agente`, `ferramenta`, `motivo` |
-| `ferramenta` | A leitura falhou: servidor fora do ar, tempo limite, argumento inválido | `agente`, `ferramenta`, `motivo` |
-| `filtro_saida` | A resposta do modelo tinha a sentinela ou um padrão de chave e foi descartada | `agente` |
+| `politica` | A política recusou a leitura: ferramenta fora da lista do agente ou proibida, teto atingido, argumento fora da assinatura ou do formato, argumento com material interno ou URL, ou pedido do modelo depois de dado com injeção | `agente`, `ferramenta`, `motivo` |
+| `ferramenta` | A leitura falhou: servidor fora do ar, tempo limite, argumento inválido, manifesto do servidor recusado, ou erro devolvido pelo servidor (o texto dele não é repassado) | `agente`, `ferramenta`, `motivo` |
+| `limite_retorno` | O retorno da ferramenta passou de 20 000 caracteres e foi cortado antes do modelo | `agente` |
+| `filtro_saida` | A resposta do modelo tinha a sentinela ou um padrão de chave, mesmo ofuscados, e foi descartada | `agente` |
+| `filtro_links` | A resposta tinha imagem, link externo ou HTML ativo, trocados por texto inerte | `agente` |
 
 ## Variáveis de ambiente
 

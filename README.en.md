@@ -20,7 +20,7 @@ The code, the CLI output and the documents in `docs/` are in Portuguese. This fi
 
 **In this README:** [demo](#in-two-minutes) · [results](#results-at-a-glance) · [architecture](#architecture) · [how to run](#how-to-run) · [decisions](#technical-decisions) · [limitations](#known-limitations)
 
-**In `docs/` (Portuguese):** [architecture with diagrams](docs/ARQUITETURA.md) · [threat model](docs/SEGURANCA.md) · [full evaluation](docs/AVALIACAO.md) · [decisions and trade-offs](docs/DECISOES.md) · [CLI, HTTP and environment reference](docs/API.md)
+**In `docs/` (Portuguese):** [architecture with diagrams](docs/ARQUITETURA.md) · [security layers](docs/SEGURANCA.md) · [threat model](docs/seguranca/threat-model.md) · [full evaluation](docs/AVALIACAO.md) · [decisions and trade-offs](docs/DECISOES.md) · [CLI, HTTP and environment reference](docs/API.md)
 
 ## Why it exists
 
@@ -329,7 +329,7 @@ The summary. Each row has its context, the discarded alternatives and the conseq
 - **Input guardrail.** Verbs like "execute", "rode" (run), "feche" (close) and "crie" (create) are not on the write list and get through. Legitimate questions containing "enviar" (send) or "remover" (remove) are refused.
 - **Deploy.** CI builds and tests the Docker image with `docker compose`. The Cloud Run and ECS manifests have been reviewed but not applied to an account.
 
-What the defense layers do not cover is detailed in [docs/SEGURANCA.md](docs/SEGURANCA.md#o-que-não-está-coberto).
+What the defense layers do not cover is detailed in [docs/SEGURANCA.md](docs/SEGURANCA.md#o-que-não-está-coberto). The residual risks, each with a test marked `risco_residual`, are in the [threat model](docs/seguranca/threat-model.md#7-riscos-residuais-conhecidos).
 
 ## Quality
 
@@ -382,7 +382,8 @@ The documents below are in Portuguese.
 | Document | Contents |
 | --- | --- |
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Components, the graph, the sequence of a request, the MCP session and resumption, with diagrams |
-| [docs/SEGURANCA.md](docs/SEGURANCA.md) | Threat model, the five layers with real examples and what is not covered |
+| [docs/SEGURANCA.md](docs/SEGURANCA.md) | The five defense layers with real examples and what is not covered |
+| [docs/seguranca/threat-model.md](docs/seguranca/threat-model.md) | Threat model: assets, trust boundaries, STRIDE, OWASP LLM Top 10, MCP threats, residual risks |
 | [docs/AVALIACAO.md](docs/AVALIACAO.md) | Methodology, full tables and error examples for the four measurements |
 | [avaliacoes/RELATORIO.md](avaliacoes/RELATORIO.md) | Generated report: metrics with 95% CI, floors, slices and error analysis |
 | [docs/DECISOES.md](docs/DECISOES.md) | Ten decisions, with context, discarded alternatives and consequences |

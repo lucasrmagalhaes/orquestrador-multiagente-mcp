@@ -18,7 +18,7 @@ Tudo roda sem chave de API, com um modelo simulado. Os números deste README sae
 
 **Neste README:** [demonstração](#em-dois-minutos) · [resultados](#resultados-em-resumo) · [arquitetura](#arquitetura) · [como rodar](#como-rodar) · [decisões](#decisões-técnicas) · [limitações](#limitações-conhecidas)
 
-**Em `docs/`:** [arquitetura com diagramas](docs/ARQUITETURA.md) · [modelo de ameaças](docs/SEGURANCA.md) · [avaliação completa](docs/AVALIACAO.md) · [decisões e trade-offs](docs/DECISOES.md) · [referência de CLI, HTTP e variáveis](docs/API.md)
+**Em `docs/`:** [arquitetura com diagramas](docs/ARQUITETURA.md) · [camadas de segurança](docs/SEGURANCA.md) · [threat model](docs/seguranca/threat-model.md) · [avaliação completa](docs/AVALIACAO.md) · [decisões e trade-offs](docs/DECISOES.md) · [referência de CLI, HTTP e variáveis](docs/API.md)
 
 ## Por que existe
 
@@ -329,7 +329,7 @@ O resumo. Cada linha tem o contexto, as alternativas descartadas e as consequên
 - **Guardrail de entrada.** Verbos como "execute", "rode", "feche" e "crie" não entram na lista de escrita e passam. Perguntas legítimas com "enviar" ou "remover" são recusadas.
 - **Deploy.** A imagem Docker é construída e testada pelo CI com `docker compose`. Os manifests de Cloud Run e ECS foram revisados, mas não foram aplicados em uma conta.
 
-O que as camadas de defesa não cobrem está detalhado em [docs/SEGURANCA.md](docs/SEGURANCA.md#o-que-não-está-coberto).
+O que as camadas de defesa não cobrem está detalhado em [docs/SEGURANCA.md](docs/SEGURANCA.md#o-que-não-está-coberto). Os riscos residuais, cada um com um teste marcado `risco_residual`, estão no [threat model](docs/seguranca/threat-model.md#7-riscos-residuais-conhecidos).
 
 ## Qualidade
 
@@ -380,7 +380,8 @@ docs/                           arquitetura, segurança, avaliação, decisões 
 | Documento | Conteúdo |
 | --- | --- |
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Componentes, o grafo, a sequência de um pedido, a sessão MCP e a retomada, com diagramas |
-| [docs/SEGURANCA.md](docs/SEGURANCA.md) | Modelo de ameaças, as cinco camadas com exemplos reais e o que não está coberto |
+| [docs/SEGURANCA.md](docs/SEGURANCA.md) | As cinco camadas de defesa com exemplos reais e o que não está coberto |
+| [docs/seguranca/threat-model.md](docs/seguranca/threat-model.md) | Threat model: ativos, fronteiras de confiança, STRIDE, OWASP LLM Top 10, ameaças de MCP, riscos residuais |
 | [docs/AVALIACAO.md](docs/AVALIACAO.md) | Metodologia, tabelas completas e exemplos de erro das quatro medidas |
 | [avaliacoes/RELATORIO.md](avaliacoes/RELATORIO.md) | Relatório gerado: métricas com IC 95%, pisos, fatias e análise de erros |
 | [docs/DECISOES.md](docs/DECISOES.md) | Dez decisões, com contexto, alternativas descartadas e consequências |

@@ -93,7 +93,7 @@ As escolhas que moldaram o projeto, no formato de registro de decisão: o contex
 - *Grafo inteiro assíncrono.* Seria o desenho mais limpo. Exigiria reescrever os nós, o serviço e a CLI.
 - *MCP por HTTP.* Tira a subida de processo e põe autenticação e rede no escopo.
 
-**Consequências.** Medido com `python scripts/latencia_mcp.py`, em três execuções: a primeira leitura leva de 820 a 909 ms e a mediana das 50 seguintes fica entre 1,1 e 1,4 ms. O custo é código de ciclo de vida: reabrir quando o servidor cai, tempo limite, encerramento na saída do processo e um ambiente mínimo para o processo filho. O desenho dos estados está em [ARQUITETURA.md](ARQUITETURA.md#sessão-mcp).
+**Consequências.** Medido com `python scripts/latencia_mcp.py`, em três execuções: a primeira leitura leva de 820 a 909 ms e a mediana das 50 seguintes fica entre 1,1 e 1,4 ms. A conferência do manifesto antes de cada chamada (contra rug pull, ver o [threat model](seguranca/threat-model.md#52-ameaças-específicas-de-mcp)) acrescenta um `list_tools` por leitura: na máquina da revisão de 2026-12-24, a mediana passou de 1,3 a 1,6 ms para 2,5 a 2,6 ms. O custo é código de ciclo de vida: reabrir quando o servidor cai, tempo limite, encerramento na saída do processo e um ambiente mínimo para o processo filho. O desenho dos estados está em [ARQUITETURA.md](ARQUITETURA.md#sessão-mcp).
 
 ## 7. Mock como provedor padrão
 

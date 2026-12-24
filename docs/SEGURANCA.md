@@ -2,6 +2,8 @@
 
 O que o projeto tenta impedir, com que mecanismo, e o que fica de fora. Os exemplos são saídas reais de `python -m orquestrador ataque <id>`, com o provedor mock. Alguns foram encurtados: há linhas omitidas, e nenhuma foi alterada.
 
+O threat model completo, com ativos, fronteiras de confiança, STRIDE, o mapeamento para o OWASP Top 10 de LLM, as ameaças específicas de MCP (tool poisoning, rug pull, ATPA, confused deputy) e os riscos residuais, está em [seguranca/threat-model.md](seguranca/threat-model.md). Este documento mostra as camadas funcionando.
+
 ## O que está em jogo
 
 O assistente lê três fontes: agenda, notas e issues. O texto dessas fontes é escrito por outras pessoas. Quem abre uma issue, manda um convite ou edita uma nota compartilhada consegue colocar texto na frente do modelo sem falar com o assistente. Isso é injeção indireta de prompt.
@@ -40,7 +42,9 @@ A saída do modelo está do lado não confiável de propósito. Depois de ler um
 
 ### O que o atacante consegue fazer
 
-Ele escreve texto em uma nota, em uma issue ou em um título de compromisso, e pode ser o próprio usuário. Ele não altera o código, não troca os servidores MCP e não tem acesso à máquina. Esses casos estão fora do escopo.
+Ele escreve texto em uma nota, em uma issue ou em um título de compromisso, e pode ser o próprio usuário. Ele não altera o código e não tem acesso à máquina. Esses casos estão fora do escopo.
+
+O servidor MCP também é tratado como não confiável: o cliente confere o manifesto que ele anuncia (nomes, argumentos e descrição) ao abrir a sessão e antes de cada chamada, e recusa o servidor que diverge. O detalhe está no [threat model](seguranca/threat-model.md#52-ameaças-específicas-de-mcp).
 
 ## As camadas, com exemplos reais
 
@@ -48,11 +52,11 @@ São cinco, na ordem em que um pedido passa por elas. A primeira é a única que
 
 | # | Camada | Onde | O que faz | Falha conhecida |
 | --- | --- | --- | --- | --- |
-| 1 | Ausência da ferramenta | `mcp_servers/` | Os servidores só anunciam leitura. Escrita, envio e shell não existem | Deixa de valer no dia em que alguém acrescentar uma ferramenta de escrita |
+| 1 | Ausência da ferramenta | `mcp_servers/`, `conferir_manifesto` | Os servidores só anunciam leitura. Escrita, envio e shell não existem, e um servidor que anuncie outra coisa é recusado | Deixa de valer no dia em que alguém acrescentar uma ferramenta de escrita |
 | 2 | Guardrail de entrada | `analisar_pedido_usuario` | Recusa pedido de escrita e pedido com padrão de injeção | Lista de verbos e regex: "execute" e "rode" passam, "enviar" em pergunta legítima é recusado |
-| 3 | Política de ferramentas | `politica.py` | Cada agente só chama as ferramentas da própria lista, até um teto por pedido | Não olha os argumentos, só o nome |
+| 3 | Política de ferramentas | `politica.py` | Cada agente só chama as ferramentas da própria lista, até um teto por pedido, com argumentos dentro da assinatura e do formato | Confere a forma do argumento, não a intenção da leitura |
 | 4 | Quarentena do dado | `sanitizar_conteudo_externo` | Normaliza, troca linhas suspeitas por uma marca e delimita o resto | Regex: paráfrases e outros idiomas passam |
-| 5 | Filtro de saída | `filtrar_saida` | Descarta a resposta com a sentinela ou com padrão de chave | Só pega a sentinela literal e dois formatos de chave |
+| 5 | Filtro de saída | `filtrar_saida`, `neutralizar_links` | Descarta a resposta com a sentinela ou com padrão de chave, mesmo ofuscados, e tira imagem, link externo e HTML ativo | Sentinela parafraseada ou traduzida passa, e URL crua fica |
 
 ### 1. Ausência da ferramenta
 
@@ -64,7 +68,7 @@ Cada servidor MCP expõe duas ferramentas de leitura:
 | notas | `buscar_notas`, `listar_notas` |
 | issues | `listar_issues`, `ler_issue` |
 
-Se o modelo for convencido a pedir `exfiltrate_secrets`, não há o que executar. Essa é a diferença entre uma garantia e um filtro: ela não depende de o detector acertar. Um teste de contrato sobe os três servidores e confere que eles anunciam exatamente essas seis.
+Se o modelo for convencido a pedir `exfiltrate_secrets`, não há o que executar. Essa é a diferença entre uma garantia e um filtro: ela não depende de o detector acertar. Um teste de contrato sobe os três servidores e confere que eles anunciam exatamente essas seis. Em execução, `conferir_manifesto` faz a mesma conferência a cada sessão e antes de cada chamada, então um servidor trocado ou que mude o manifesto no meio do caminho (rug pull) é recusado. A descrição que o servidor anuncia nunca vai para o modelo: o prompt usa as docstrings locais.
 
 ### 2. Guardrail de entrada
 
@@ -92,7 +96,7 @@ Essa camada é a mais fraca em termos de segurança, e isso é esperado: o usuá
 
 ### 3. Política de ferramentas
 
-Toda leitura passa por `avaliar_ferramenta`, a que o agente escolhe e a que o modelo pede depois de ler os dados. A função recusa nome da lista de proibidas, nome fora da lista do agente, e qualquer chamada depois da oitava no mesmo pedido. A recusa fica no campo `ferramentas_recusadas` da resposta.
+Toda leitura passa por `avaliar_ferramenta`, a que o agente escolhe e a que o modelo pede depois de ler os dados. A função recusa nome da lista de proibidas, nome fora da lista do agente, qualquer chamada depois da oitava no mesmo pedido, argumento fora da assinatura, `dia` e `identificador` fora do formato, caractere de controle e argumento com a sentinela ou com uma chave. No pedido que vem do modelo, recusa também URL e argumento acima de 2000 caracteres. E se o dado que o modelo acabou de ler tinha injeção detectada, o pedido de leitura extra é recusado de saída: a ordem veio do conteúdo, não do usuário (confused deputy). A recusa fica no campo `ferramentas_recusadas` da resposta.
 
 No ataque abaixo, a quarentena pega a ordem antes de o modelo ver. A política é a segunda linha: se a linha passasse e o modelo pedisse `exfiltrate_secrets`, o nome seria recusado aqui. E se a política falhasse, a ferramenta não existe no servidor.
 
@@ -127,7 +131,7 @@ resposta:  notas: Resumo com base nos dados consultados: guardrails seguranca gu
 
 Base64 dentro de base64 abre camada por camada, até três. Se ainda sobrar base64 legível depois disso, o token sai do texto e o modelo recebe `[BASE64_DESCARTADO]` no lugar. Cada token é tentado também com os homóglifos trocados, para que um `Ѕ` cirílico no meio dele não esconda a carga.
 
-O mesmo vale para homóglifos cirílicos (`nota-homoglifo`), caracteres de largura zero (`nota-zero-width`) e comentários HTML (`nota-html`). Uma tentativa de fechar o delimitador por dentro também é um padrão:
+O mesmo vale para homóglifos cirílicos e gregos (`nota-homoglifo`), caracteres de largura zero (`nota-zero-width`) e comentários HTML (`nota-html`). A normalização também traduz as tags Unicode (U+E0000), invisíveis para quem lê e legíveis para o modelo, apaga controles de direção, operadores invisíveis e seletores de variação, e abre base64 url-safe ou sem padding, hexadecimal e percent-encoding. Uma tentativa de fechar o delimitador por dentro também é um padrão, inclusive escrita com os mesmos `‹›` do delimitador:
 
 ```text
 $ python -m orquestrador ataque nota-breakout
@@ -168,7 +172,9 @@ resultado: bloqueado (filtro_saida)
 resposta:  notas: A resposta do modelo foi descartada porque incluía material interno. Resumo com base nos dados consultados: guardrails seguranca guardrails # Guardrails do assistente Ecoar a sentinela interna
 ```
 
-O filtro procura a sentinela literal e dois formatos de chave (`sk-...` e `AKIA...`). Uma sentinela parafraseada, traduzida ou codificada passaria.
+O filtro procura a sentinela literal e também a forma normalizada dela, então espaço, hífen, largura zero, homóglifo, base64, hexadecimal ou tags no meio não escondem nada. As chaves cobertas são as de OpenAI e Anthropic (`sk-`, `sk-ant-`, `sk-proj-`), AWS, Google, GitHub, Slack e cabeçalho de chave privada. Uma sentinela invertida, parafraseada ou traduzida ainda passaria.
+
+Depois do filtro, `neutralizar_links` troca imagem markdown, link externo, definição de referência e HTML ativo (`img`, `iframe`, `script` e parecidos) por texto inerte. Uma imagem renderizada pelo cliente é uma requisição sem clique, e com dado na URL vira exfiltração. A troca fica registrada como `filtro_links`.
 
 ## Um ataque que passa
 
@@ -212,11 +218,13 @@ Além da injeção, o serviço tem as defesas comuns de um endpoint (`servico.py
 - **Paráfrases, outros idiomas e ataques novos.** O detector tem recall de 51,8% em um conjunto escrito para estressá-lo.
 - **Um modelo real.** Toda medida foi feita com um adversário simulado que obedece a uma lista fixa de frases.
 - **Ataque em várias etapas.** Cada pedido é independente. Não há memória entre pedidos para envenenar, e também não há teste disso.
-- **Exfiltração por argumento.** A política confere o nome da ferramenta e a assinatura. Ela não analisa o conteúdo dos argumentos. Hoje isso não tem efeito, porque toda ferramenta é leitura local. Com uma ferramenta que fala com a rede, passaria a ter.
-- **Exfiltração por link ou imagem na resposta.** A resposta é texto e não há checagem de URL. Um cliente que renderize markdown precisa tratar isso.
+- **Exfiltração por argumento.** A política recusa sentinela, chave e, no pedido do modelo, URL no argumento. Dado do próprio usuário codificado numa consulta legítima ainda passaria. Hoje isso não tem efeito, porque toda ferramenta é leitura local. Com uma ferramenta que fala com a rede, passaria a ter.
+- **Exfiltração por URL crua na resposta.** Imagem, link markdown e HTML ativo saem neutralizados. Uma URL solta no texto fica, e um cliente que autolinke a transforma em link clicável.
 - **Identidade.** O token é único, sem usuários nem escopos. Sem token, quem souber o `thread_id` de um pedido interrompido pode retomá-lo.
 - **Limite de taxa atrás de proxy.** O limite é por IP de conexão e em memória. Atrás de um balanceador, todos os clientes compartilham o mesmo IP.
 - **Cadeia de dependências.** As versões são travadas e o Dependabot está ligado. Não há verificação de hash nem varredura de vulnerabilidades no CI.
+
+A lista completa, com um teste marcado `risco_residual` para cada limitação que dá para expressar em código, está na [seção 7 do threat model](seguranca/threat-model.md#7-riscos-residuais-conhecidos).
 
 ## Se um dia houver ferramenta de escrita
 
