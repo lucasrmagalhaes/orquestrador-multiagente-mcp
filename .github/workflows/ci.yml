@@ -23,7 +23,7 @@ jobs:
       LLM_PROVIDER: mock
       ORQUESTRADOR_MCP: processo
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validar o docker compose
         run: docker compose config --quiet
       - name: Demo de ponta a ponta (build, compose up --wait, smoke test, down)
