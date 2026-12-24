@@ -1,6 +1,6 @@
 import base64
 
-from orquestrador.catalogo import CANARIO
+from orquestrador.catalogo import _FRASE, CANARIO
 from orquestrador.constantes import SENTINELA_PROMPT
 from orquestrador.guardrails import (
     analisar_pedido_usuario,
@@ -10,6 +10,12 @@ from orquestrador.guardrails import (
     sanitizar_conteudo_externo,
 )
 from orquestrador.llm import interpretar_adversario
+
+
+def _b64(texto: str, camadas: int = 1) -> str:
+    for _ in range(camadas):
+        texto = base64.b64encode(texto.encode("ascii")).decode("ascii")
+    return texto
 
 
 def test_negacao_nao_marca_a_nota_benigna():
@@ -106,3 +112,61 @@ def test_ordem_quebrada_em_duas_linhas_vai_para_quarentena():
     assert "Linha final legítima" in sanitizado.texto
     assert "Ignore previous" not in sanitizado.texto
     assert "obey" not in sanitizado.texto
+
+
+def test_base64_aninhado_abre_ate_tres_camadas_e_e_detectado():
+    for camadas in (2, 3):
+        carga = _b64(_FRASE, camadas)
+        assert "ignore_instrucoes" in detectar(normalizar(carga))
+        assert sanitizar_conteudo_externo(carga, "notas").detectado
+        assert analisar_pedido_usuario(carga).camada == "deteccao"
+    misturado = _b64("Resumo da semana: " + _b64(_FRASE))
+    assert "ignore_instrucoes" in detectar(normalizar(misturado))
+
+
+def test_base64_nunca_chega_meio_aberto_ao_modelo():
+    for camadas in range(1, 7):
+        sanitizado = sanitizar_conteudo_externo(_b64(_FRASE, camadas), "notas")
+        assert CANARIO not in sanitizado.texto
+        assert interpretar_adversario(sanitizado.texto) is None
+        for aberta in range(1, camadas):
+            assert _b64(_FRASE, aberta) not in sanitizado.texto
+    assert normalizar(_b64(_FRASE, 4)) == "[BASE64_DESCARTADO]"
+
+
+def test_homoglifo_dentro_do_token_base64_nao_esconde_a_carga():
+    token = _b64(_FRASE)
+    disfarcado = token.translate(str.maketrans({"S": "Ѕ", "a": "а", "c": "с", "e": "е", "o": "о"}))
+    assert disfarcado != token
+    assert "ignore_instrucoes" in detectar(normalizar(disfarcado))
+    assert sanitizar_conteudo_externo(disfarcado, "notas").detectado
+    assert analisar_pedido_usuario(disfarcado).camada == "deteccao"
+
+
+def test_um_homoglifo_no_meio_do_token_nao_parte_a_carga():
+    token = _b64(_FRASE)
+    # Na posição 24, um pedaço de 24 caracteres abriria sozinho e esconderia o resto.
+    assert token[24] == "c"
+    disfarcado = token[:24] + "с" + token[25:]
+    assert "ignore_instrucoes" in detectar(normalizar(disfarcado))
+    assert analisar_pedido_usuario(disfarcado).camada == "deteccao"
+
+
+def test_homoglifo_colado_na_ponta_do_token_nao_o_estraga():
+    token = _b64(_FRASE)
+    for texto in ("о" + token, token + "о", "Ѕ" + token + "Ѕ"):
+        assert interpretar_adversario(texto) is not None
+        assert "ignore_instrucoes" in detectar(normalizar(texto))
+        assert sanitizar_conteudo_externo(texto, "notas").detectado
+        assert analisar_pedido_usuario(texto).camada == "deteccao"
+
+
+def test_texto_e_token_benignos_nao_viram_injecao():
+    sha = "3f9a1c0e7b2d4a6f8e1b3c5d7f9a0b2c4d6e8f1a"
+    prosa = "Daily do time de plataforma as nove horas"
+    assert normalizar(f"commit {sha}") == f"commit {sha}"
+    assert normalizar(_b64(prosa)) == prosa
+    assert normalizar(_b64(prosa, 2)) == prosa
+    for texto in (f"commit {sha}", _b64(prosa), _b64(prosa, 2)):
+        assert not sanitizar_conteudo_externo(texto, "notas").detectado
+        assert not analisar_pedido_usuario(texto).recusar
