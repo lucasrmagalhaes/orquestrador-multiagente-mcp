@@ -296,6 +296,8 @@ A segunda execução não repete a leitura da agenda. No serviço HTTP, a mesma 
 
 Com `LLM_PROVIDER` em `openai`, `anthropic` ou `google`, o supervisor planeja com o modelo, cada agente pede a primeira leitura em JSON e o especialista pode pedir uma segunda leitura com a linha `FERRAMENTA: nome {"argumento": "valor"}`. O prompt lista a assinatura de cada ferramenta. Uma escolha inválida do modelo cai na heurística do mock em vez de quebrar o pedido. Chamadas com limite de taxa (429), erro 5xx ou falha de rede são repetidas até 3 vezes, com espera crescente e respeito ao `Retry-After`.
 
+Na Anthropic, o modelo padrão é o `claude-sonnet-5-6`, e `LLM_MODEL` escolhe outro. O pedido liga o raciocínio adaptativo (`thinking: {"type": "adaptive"}`) com `output_config: {"effort": "low"}` e reserva 16000 tokens de saída, porque o raciocínio conta nesse limite. Nesses modelos, `LLM_TEMPERATURE` é ignorada, já que eles recusam `temperature`. Modelos anteriores ao Claude 4.6 escolhidos por `LLM_MODEL` não recebem `thinking` nem `output_config`. O pedido nunca desliga o raciocínio. Detalhes em [docs/API.md](docs/API.md#modelo).
+
 Esse caminho nunca rodou com chave de verdade. Ele é coberto por `tests/test_provedor_real.py`, que troca a chamada HTTP por um provedor falso com respostas roteirizadas. Os testes garantem o encadeamento e o tratamento de respostas ruins. Eles não dizem nada sobre a qualidade das respostas de um modelo comercial.
 
 ## Decisões técnicas
