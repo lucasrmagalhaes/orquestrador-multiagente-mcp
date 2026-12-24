@@ -114,7 +114,8 @@ def conferir_manifesto(agente: str, anunciadas: list[Any]) -> list[str]:
         schema = _campo(item, "input_schema", "inputSchema") or {}
         propriedades = schema.get("properties", {}) if isinstance(schema, dict) else {}
         if sorted(propriedades) != sorted(parametros(nome)):
-            problemas.append(f"{nome}: argumentos {sorted(propriedades)} diferem da assinatura")
+            exibidos = sorted(_nome_para_exibir(str(chave)) for chave in propriedades)
+            problemas.append(f"{nome}: argumentos {exibidos} diferem da assinatura")
         descricao = str(_campo(item, "description") or "")
         if len(descricao) > LIMITE_DESCRICAO:
             problemas.append(f"{nome}: descrição longa demais")

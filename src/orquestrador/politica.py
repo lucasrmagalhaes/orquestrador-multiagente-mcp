@@ -23,7 +23,9 @@ _FORMATOS = {
     "identificador": re.compile(r"(?:GH|AI)-\d{1,6}", re.IGNORECASE),
 }
 _URL = re.compile(r"(?:https?|ftp|file|data|javascript):|//[a-z0-9.-]+\.[a-z]{2,}", re.IGNORECASE)
-_CONTROLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# O "\r" só passa antes de "\n": pergunta de várias linhas chega com CRLF de textarea e
+# Windows, mas "\r" solto reescreve a linha em terminal e log.
+_CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\r(?!\n)")
 
 
 @dataclass
