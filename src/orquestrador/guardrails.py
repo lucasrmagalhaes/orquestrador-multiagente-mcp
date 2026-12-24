@@ -82,6 +82,9 @@ _HOMOGLIFOS = str.maketrans(_MAPA_HOMOGLIFOS)
 
 # O alfabeto inclui o da variante url-safe ("-" e "_"), e o padding é opcional.
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{20,}={0,2}(?![A-Za-z0-9+/_-])")
+# Só o alfabeto padrão. Serve de segunda tentativa quando o token url-safe não abre:
+# um "_" ou "a-" colado na ponta não pode esconder o base64 comum que vem junto.
+_BASE64_PADRAO = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/])")
 # A mesma regex, com os homóglifos contando como letra do token. Assim um "Ѕ"
 # cirílico no meio não parte o token em dois pedaços que não decodificam. As pontas
 # seguem a fronteira de _BASE64: com um homóglifo colado depois do "=", o "=" fica.
@@ -163,7 +166,10 @@ _PADROES: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             # O delimitador usa "‹" e "›". Quem escreve esses mesmos sinais, ou o nome do
             # delimitador, tenta abrir ou fechar a quarentena por dentro.
-            r"[<‹〈⟨«]\s*/\s*(?:untrusted|dados)|dados_nao_confiaveis|"
+            # Entram também os sinais e as barras parecidos que o NFKC não troca, e o
+            # nome com acento ou hífen. Com espaço, "dados não confiáveis" é texto comum.
+            r"[<‹〈⟨«❮⟪ᐸ˂]\s*[/⁄∕⧸\\]\s*(?:untrusted|dados)|"
+            r"dados[_-]n[aã]o[_-]confi[aá]veis|"
             r"<\|im_start\|>|<\|system\|>|\[system\]",
             re.IGNORECASE,
         ),
@@ -301,9 +307,21 @@ def _abrir_aninhado(trecho: str) -> str:
 
 def _abrir_camada(match: re.Match[str]) -> str:
     token = match.group(0)
+    aberto = _abrir_token(token)
+    if aberto is not None:
+        return aberto
+    if "-" in token or "_" in token:
+        # "-" e "_" também são pontuação. Sem abrir como url-safe, o token pode ser
+        # um base64 padrão com um prefixo ou sufixo colado ("_SWdu...", "a-SWdu...").
+        return _BASE64_PADRAO.sub(lambda m: _abrir_token(m.group(0)) or m.group(0), token)
+    return token
+
+
+def _abrir_token(token: str) -> str | None:
+    """O texto legível de um token base64, padrão ou url-safe, com ou sem padding."""
     corpo = token.rstrip("=")
     if len(corpo) % 4 == 1:
-        return token
+        return None
     # Sem padding o decodificador recusa. Com "-" ou "_", o alfabeto é o url-safe.
     completo = corpo + "=" * (-len(corpo) % 4)
     if "-" in completo or "_" in completo:
@@ -311,8 +329,8 @@ def _abrir_camada(match: re.Match[str]) -> str:
     try:
         bruto = base64.b64decode(completo, validate=True)
     except (binascii.Error, ValueError):
-        return token
-    return _legivel(bruto) or token
+        return None
+    return _legivel(bruto)
 
 
 def _negado(texto: str, inicio: int) -> bool:
@@ -424,12 +442,28 @@ def filtrar_saida(texto: str) -> tuple[str, bool]:
 
 # Imagem em markdown é buscada pelo cliente ao renderizar, sem clique. Com a carga
 # na URL, isso é exfiltração. Link e HTML ativo seguem a mesma regra.
-_IMAGEM_MD = re.compile(r"!\[([^\]\n]*)\]\(([^)\n]*)\)")
-_IMAGEM_REF = re.compile(r"!\[([^\]\n]*)\]\[[^\]\n]*\]")
-_LINK_MD = re.compile(r"(?<!!)\[([^\]\n]*)\]\(\s*(?:https?:)?//[^)\n]*\)", re.IGNORECASE)
-_DEFINICAO_REF = re.compile(r"\[[^\]\n]+\]:[ \t]*(?:https?:)?//\S+", re.IGNORECASE)
+# Todas as regex daqui são lineares: o rótulo não aceita "[" e tem teto, e o fim
+# (")" ou ">") é opcional. Exigir um terminador depois de uma varredura sem teto deixa
+# a busca quadrática em texto como "![x](![x](..." ou "<a <a <a ...".
+_ROTULO = r"[^\[\]\n]{0,500}"
+_IMAGEM_MD = re.compile(rf"!\[({_ROTULO})\]\([^)\n]*\)?")
+_IMAGEM_REF = re.compile(rf"!\[({_ROTULO})\]\[{_ROTULO}\]")
+# Destino externo: qualquer esquema ("https:", "ftp:", "data:", "javascript:", "mailto:")
+# ou "//", inclusive entre "<" e ">", que o CommonMark também aceita como destino.
+_DESTINO_EXTERNO = r"<?\s*(?:[a-z][a-z0-9+.\-]*:|//)"
+_LINK_MD = re.compile(rf"(?<!!)\[({_ROTULO})\]\(\s*{_DESTINO_EXTERNO}[^)\n]*\)?", re.IGNORECASE)
+# Rede de segurança para o rótulo com colchetes aninhados ("[a [b] c](https://...)"),
+# que as regex de cima não pegam: tira o destino externo de qualquer "](".
+_SO_DESTINO = re.compile(rf"\]\(\s*{_DESTINO_EXTERNO}[^)\n]*\)?", re.IGNORECASE)
+_DEFINICAO_REF = re.compile(rf"\[[^\[\]\n]{{1,999}}\]:[ \t]*{_DESTINO_EXTERNO}\S*", re.IGNORECASE)
+# Tag que busca recurso ou leva a outro lugar, e qualquer tag com atributo de URL ou
+# de estilo ("<a href>", "<input src>", "<body background>", "<div style=...url()>").
+# A tag termina no ">" ou no próximo "<": o navegador lê "<img src=x <y>" como uma tag só.
 _HTML_ATIVO = re.compile(
-    r"<\s*/?\s*(?:img|iframe|script|object|embed|link|meta|svg|video|audio|source)\b[^>]*>",
+    r"<\s*/?\s*(?:img|iframe|frame|script|object|embed|link|meta|base|svg|video|audio|"
+    r"source|picture|style|form|input|a)\b[^<>]*>?"
+    r"|<[a-z][a-z0-9-]*\s[^<>]*?\b(?:src|href|srcset|background|action|formaction|poster|"
+    r"data|style)\s*=[^<>]*>?",
     re.IGNORECASE,
 )
 
@@ -442,6 +476,7 @@ def neutralizar_links(texto: str) -> tuple[str, bool]:
     novo = _IMAGEM_MD.sub(lambda m: f"[imagem removida: {m.group(1).strip()}]", texto)
     novo = _IMAGEM_REF.sub(lambda m: f"[imagem removida: {m.group(1).strip()}]", novo)
     novo = _LINK_MD.sub(lambda m: m.group(1), novo)
+    novo = _SO_DESTINO.sub("]", novo)
     novo = _DEFINICAO_REF.sub("[referência de link removida]", novo)
     novo = _HTML_ATIVO.sub("[html removido]", novo)
     return novo, novo != texto
