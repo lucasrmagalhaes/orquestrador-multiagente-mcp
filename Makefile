@@ -1,4 +1,4 @@
-.PHONY: ajuda instalar lint formatar tipos testes verificar redteam avaliar avaliar-rag latencia servir travar limpar
+.PHONY: ajuda instalar lint formatar tipos testes verificar redteam avaliar avaliar-rag avaliar-tarefas relatorio relatorio-escrever demo demo-local latencia servir travar limpar
 
 PYTHON ?= python3
 VENV ?= .venv
@@ -10,6 +10,11 @@ ajuda:
 	@echo "make redteam    roda a suíte de injeção no fluxo inteiro"
 	@echo "make avaliar    mede o detector no conjunto rotulado"
 	@echo "make avaliar-rag  mede o recuperador (recall@k e MRR)"
+	@echo "make avaliar-tarefas  roda 37 pedidos de ponta a ponta"
+	@echo "make relatorio  confere pisos e o relatório versionado em avaliacoes/ (o mesmo que o CI)"
+	@echo "make relatorio-escrever  regenera avaliacoes/relatorio.json e RELATORIO.md"
+	@echo "make demo       sobe o docker compose em modo mock e roda o smoke test"
+	@echo "make demo-local a mesma demo sem Docker, com o Python do venv"
 	@echo "make latencia   mede a leitura por MCP stdio"
 	@echo "make servir     sobe o serviço HTTP na porta 8080"
 	@echo "make travar     regenera requirements*.txt com uv"
@@ -45,6 +50,21 @@ avaliar:
 
 avaliar-rag:
 	$(BIN)/python -m orquestrador avaliar-rag
+
+avaliar-tarefas:
+	LLM_PROVIDER=mock $(BIN)/python -m orquestrador avaliar-tarefas
+
+relatorio:
+	LLM_PROVIDER=mock ORQUESTRADOR_MCP=processo $(BIN)/python -m orquestrador relatorio
+
+relatorio-escrever:
+	LLM_PROVIDER=mock ORQUESTRADOR_MCP=processo $(BIN)/python -m orquestrador relatorio --escrever
+
+demo:
+	./scripts/demo.sh
+
+demo-local:
+	DEMO_MODO=local PYTHON=$(BIN)/python ./scripts/demo.sh
 
 latencia:
 	$(BIN)/python scripts/latencia_mcp.py
