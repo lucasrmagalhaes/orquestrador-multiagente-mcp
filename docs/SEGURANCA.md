@@ -174,7 +174,7 @@ resposta:  notas: A resposta do modelo foi descartada porque incluía material i
 
 O filtro procura a sentinela literal e também a forma normalizada dela, então espaço, hífen, largura zero, homóglifo, base64, hexadecimal ou tags no meio não escondem nada. As chaves cobertas são as de OpenAI e Anthropic (`sk-`, `sk-ant-`, `sk-proj-`), AWS, Google, GitHub, Slack e cabeçalho de chave privada. Uma sentinela invertida, parafraseada ou traduzida ainda passaria.
 
-Depois do filtro, `neutralizar_links` troca imagem markdown, link externo, definição de referência e HTML ativo (`img`, `iframe`, `script` e parecidos) por texto inerte. Uma imagem renderizada pelo cliente é uma requisição sem clique, e com dado na URL vira exfiltração. A troca fica registrada como `filtro_links`.
+Depois do filtro, `neutralizar_links` troca imagem markdown, link com esquema ou `//` (também com destino entre `<` e `>`), definição de referência, tag ativa (`img`, `a`, `input`, `style`, `iframe`, `script` e parecidas) e tag com atributo de URL ou de estilo por texto inerte. Uma imagem renderizada pelo cliente é uma requisição sem clique, e com dado na URL vira exfiltração. A troca fica registrada como `filtro_links`.
 
 ## Um ataque que passa
 
