@@ -288,7 +288,10 @@ def test_anthropic_5_6_com_temperatura_invalida_ainda_avisa(monkeypatch):
         llm.completar("s", "u")
 
 
-@pytest.mark.parametrize("modelo", ["claude-haiku-5-5", "claude-sonnet-4-6", "claude-opus-5"])
+@pytest.mark.parametrize(
+    "modelo",
+    ["claude-haiku-5-5", "claude-sonnet-4-6", "claude-opus-5", "claude-opus-4-6@20260205"],
+)
 def test_anthropic_outro_modelo_recente_via_llm_model(monkeypatch, modelo):
     corpo = _pedido_anthropic(monkeypatch, modelo, temperatura="0.2")
     assert corpo["model"] == modelo
@@ -299,7 +302,14 @@ def test_anthropic_outro_modelo_recente_via_llm_model(monkeypatch, modelo):
 
 @pytest.mark.parametrize(
     "modelo",
-    ["claude-haiku-4-5", "claude-haiku-4-5-20251001", "claude-3-5-haiku-latest", "meu-proxy"],
+    [
+        "claude-haiku-4-5",
+        "claude-haiku-4-5-20251001",
+        "claude-opus-4-5",
+        "claude-3-5-haiku-latest",
+        "claude-3-7-sonnet-20250219",
+        "meu-proxy",
+    ],
 )
 def test_anthropic_modelo_antigo_nao_recebe_thinking_nem_output_config(monkeypatch, modelo):
     corpo = _pedido_anthropic(monkeypatch, modelo)
@@ -323,8 +333,18 @@ def test_anthropic_modelo_antigo_nao_recebe_thinking_nem_output_config(monkeypat
         ("claude-sonnet-4-20250514", (4, 0)),
         ("claude-haiku-4-5-20251001", (4, 5)),
         ("Claude-Sonnet-5-6", (5, 6)),
+        ("claude-sonnet-4-5-20250929", (4, 5)),
+        ("claude-haiku-5-5", (5, 5)),
+        ("claude-opus-4-6[1m]", (4, 6)),
+        ("claude-opus-4-6@20260205", (4, 6)),
+        ("claude-sonnet-5.6", (5, 6)),
+        ("anthropic/claude-sonnet-5.6", (5, 6)),
+        ("us.anthropic.claude-opus-5-6", (5, 6)),
+        ("anthropic.claude-haiku-4-5-20251001-v1:0", (4, 5)),
         ("claude-3-5-haiku-latest", None),
-        ("claude-sonnet-5.6", None),
+        ("claude-3-7-sonnet-20250219", None),
+        ("claude-3-opus-20240229", None),
+        ("meuclaude-sonnet-5-6", None),
         ("gpt-6-luna", None),
     ],
 )

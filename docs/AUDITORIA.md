@@ -209,6 +209,7 @@ O que mudou:
 
 - O corpo do pedido sai de `corpo_anthropic`. Do Claude 4.6 em diante, ele manda `thinking: {"type": "adaptive"}` e `output_config: {"effort": "low"}` e deixa `temperature` de fora mesmo com `LLM_TEMPERATURE` definida. Um valor inválido na variável ainda é apontado.
 - IDs anteriores ao 4.6 ou que não seguem o formato da Claude API (`claude-haiku-4-5`, `claude-3-5-haiku-latest`, nome de proxy) não recebem `thinking` nem `output_config`, e `temperature` segue `LLM_TEMPERATURE` como antes. Em nenhum caso o pedido manda o raciocínio desligado.
+- A versão é achada também com prefixo de plataforma (`anthropic/`, `us.anthropic.`), com o ponto do gateway (`claude-sonnet-5.6`) e com sufixo de data (`-20251001`, `@20251101`). O `claude-haiku-5-5` aceita `thinking: adaptive` e `output_config.effort` e recebe os dois.
 - O limite de saída subiu de 4096 para 16000 tokens, porque o raciocínio conta nele. A leitura continua pelo tipo do bloco, e blocos `thinking` e `redacted_thinking` são pulados.
 - `tests/test_provedor_real.py` confere o corpo exato no 5.6, a ausência dos campos recusados, modelos antigos e recentes por `LLM_MODEL` e a leitura depois de blocos de raciocínio.
 

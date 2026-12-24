@@ -401,9 +401,12 @@ def _openai(sistema: str, usuario: str) -> str:
 
 
 # Família e versão de um ID da Claude API: `claude-sonnet-5-6` dá (5, 6), `claude-opus-5` dá
-# (5, 0) e `claude-sonnet-4-20250514` dá (4, 0), porque a data não conta como versão.
+# (5, 0) e `claude-sonnet-4-20250514` dá (4, 0), porque a data não conta como versão. Prefixos
+# de plataforma (`anthropic/`, `us.anthropic.`), o ponto do gateway (`claude-sonnet-5.6`) e
+# sufixos como `@20251101` ou `-v1:0` também são reconhecidos. O formato antigo
+# (`claude-3-5-haiku-latest`) não casa, porque a família vem depois da versão.
 _VERSAO_CLAUDE = re.compile(
-    r"claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?=-|$)"
+    r"(?<![a-z0-9])claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:[-.](\d{1,2}))?(?!\d)"
 )
 # A partir desta versão o modelo aceita `thinking: adaptive` e `output_config.effort`.
 _VERSAO_COM_ADAPTATIVO = (4, 6)
@@ -414,7 +417,7 @@ ESFORCO_ANTHROPIC = "low"
 
 def versao_claude(modelo: str) -> tuple[int, int] | None:
     """Versão de um ID da Claude API, ou None para IDs antigos e desconhecidos."""
-    achado = _VERSAO_CLAUDE.match(modelo.strip().lower())
+    achado = _VERSAO_CLAUDE.search(modelo.strip().lower())
     if achado is None:
         return None
     return int(achado.group(1)), int(achado.group(2) or 0)
