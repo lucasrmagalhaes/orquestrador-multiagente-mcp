@@ -211,6 +211,9 @@ _RESPOSTAS_OK = {
 def test_temperatura_so_vai_no_pedido_quando_configurada(monkeypatch, nome):
     variavel, carga = _RESPOSTAS_OK[nome]
     monkeypatch.setenv("LLM_PROVIDER", nome)
+    if nome == "anthropic":
+        # O padrão da Anthropic recusa temperature. Um modelo antigo ainda recebe o campo.
+        monkeypatch.setenv("LLM_MODEL", "claude-haiku-4-5")
     monkeypatch.setenv(variavel, "chave-de-teste")
     monkeypatch.delenv("LLM_TEMPERATURE", raising=False)
     capturado = _capturar(monkeypatch, carga)
@@ -224,6 +227,120 @@ def test_temperatura_so_vai_no_pedido_quando_configurada(monkeypatch, nome):
     monkeypatch.setenv("LLM_TEMPERATURE", "fria")
     with pytest.raises(llm.ProvedorErro, match="LLM_TEMPERATURE"):
         llm.completar("s", "u")
+
+
+_CAMPOS_PROIBIDOS = ("disabled", "between_tools", "budget_tokens", "temperature", "top_p", "top_k")
+
+
+def _pedido_anthropic(monkeypatch, modelo=None, temperatura=None, carga=None):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-de-teste")
+    if modelo is None:
+        monkeypatch.delenv("LLM_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("LLM_MODEL", modelo)
+    if temperatura is None:
+        monkeypatch.delenv("LLM_TEMPERATURE", raising=False)
+    else:
+        monkeypatch.setenv("LLM_TEMPERATURE", temperatura)
+    capturado = _capturar(monkeypatch, carga or {"content": [{"type": "text", "text": "oi"}]})
+    assert llm.completar("sistema", "usuario") == "oi"
+    return capturado["corpo"]
+
+
+def test_anthropic_padrao_e_o_sonnet_5_6(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    assert llm.modelo_atual() == "claude-sonnet-5-6"
+
+
+@pytest.mark.parametrize("modelo", [None, "claude-sonnet-5-6", "claude-opus-5-6"])
+def test_anthropic_5_6_liga_o_adaptativo_com_esforco_baixo(monkeypatch, modelo):
+    corpo = _pedido_anthropic(monkeypatch, modelo)
+    assert corpo == {
+        "model": modelo or "claude-sonnet-5-6",
+        "max_tokens": 16000,
+        "system": "sistema",
+        "messages": [{"role": "user", "content": "usuario"}],
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "low"},
+    }
+
+
+@pytest.mark.parametrize("modelo", [None, "claude-sonnet-5-6", "claude-opus-5-6"])
+def test_anthropic_5_6_nunca_manda_campos_recusados(monkeypatch, modelo):
+    corpo = _pedido_anthropic(monkeypatch, modelo, temperatura="0")
+    serializado = json.dumps(corpo)
+    for campo in _CAMPOS_PROIBIDOS:
+        assert campo not in serializado
+    assert corpo["thinking"] == {"type": "adaptive"}
+    # O raciocínio conta em max_tokens: o limite deixa folga para ele e para o texto.
+    assert corpo["max_tokens"] >= 16000
+
+
+def test_anthropic_5_6_com_temperatura_invalida_ainda_avisa(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-de-teste")
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.setenv("LLM_TEMPERATURE", "fria")
+    _capturar(monkeypatch, {"content": [{"type": "text", "text": "oi"}]})
+    with pytest.raises(llm.ProvedorErro, match="LLM_TEMPERATURE"):
+        llm.completar("s", "u")
+
+
+@pytest.mark.parametrize("modelo", ["claude-haiku-5-5", "claude-sonnet-4-6", "claude-opus-5"])
+def test_anthropic_outro_modelo_recente_via_llm_model(monkeypatch, modelo):
+    corpo = _pedido_anthropic(monkeypatch, modelo, temperatura="0.2")
+    assert corpo["model"] == modelo
+    assert corpo["thinking"] == {"type": "adaptive"}
+    assert corpo["output_config"] == {"effort": "low"}
+    assert "temperature" not in corpo
+
+
+@pytest.mark.parametrize(
+    "modelo",
+    ["claude-haiku-4-5", "claude-haiku-4-5-20251001", "claude-3-5-haiku-latest", "meu-proxy"],
+)
+def test_anthropic_modelo_antigo_nao_recebe_thinking_nem_output_config(monkeypatch, modelo):
+    corpo = _pedido_anthropic(monkeypatch, modelo)
+    assert corpo["model"] == modelo
+    assert "thinking" not in corpo
+    assert "output_config" not in corpo
+    assert "temperature" not in corpo
+    assert corpo["max_tokens"] == 16000
+
+    corpo = _pedido_anthropic(monkeypatch, modelo, temperatura="0.2")
+    assert corpo["temperature"] == 0.2
+    assert "thinking" not in corpo
+
+
+@pytest.mark.parametrize(
+    ("modelo", "versao"),
+    [
+        ("claude-sonnet-5-6", (5, 6)),
+        ("claude-opus-5-6", (5, 6)),
+        ("claude-opus-5", (5, 0)),
+        ("claude-sonnet-4-20250514", (4, 0)),
+        ("claude-haiku-4-5-20251001", (4, 5)),
+        ("Claude-Sonnet-5-6", (5, 6)),
+        ("claude-3-5-haiku-latest", None),
+        ("claude-sonnet-5.6", None),
+        ("gpt-6-luna", None),
+    ],
+)
+def test_versao_claude(modelo, versao):
+    assert llm.versao_claude(modelo) == versao
+
+
+def test_anthropic_5_6_le_o_texto_depois_dos_blocos_de_thinking(monkeypatch):
+    blocos = [
+        {"type": "thinking", "thinking": "", "signature": "assinatura"},
+        {"type": "redacted_thinking", "data": "opaco"},
+        {"type": "text", "text": "o"},
+        {"type": "text", "text": "i"},
+    ]
+    corpo = _pedido_anthropic(monkeypatch, carga={"content": blocos, "stop_reason": "end_turn"})
+    assert corpo["thinking"] == {"type": "adaptive"}
 
 
 def test_modelo_padrao_nao_e_um_modelo_aposentado(monkeypatch):

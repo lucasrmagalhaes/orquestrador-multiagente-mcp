@@ -83,7 +83,7 @@ def modelo_atual() -> str:
     provedor = provedor_atual()
     return {
         "openai": "gpt-6-luna",
-        "anthropic": "claude-haiku-5-5",
+        "anthropic": "claude-sonnet-5-6",
         "google": "gemini-3.5-flash-lite",
         "mock": "mock",
     }.get(provedor, "mock")
@@ -93,7 +93,8 @@ def temperatura() -> dict[str, float]:
     """Campo `temperature` do pedido, só quando `LLM_TEMPERATURE` está definida.
 
     Os Claude atuais e os modelos da OpenAI com raciocínio ligado devolvem 400
-    para `temperature: 0`. Sem a variável, vale o padrão do provedor.
+    para `temperature: 0`. Sem a variável, vale o padrão do provedor. Na Anthropic,
+    o campo não vai para modelos com raciocínio adaptativo (ver `corpo_anthropic`).
     """
     bruto = os.environ.get("LLM_TEMPERATURE", "").strip()
     if not bruto:
@@ -399,18 +400,59 @@ def _openai(sistema: str, usuario: str) -> str:
     return _texto_da_resposta(carga, "choices", 0, "message", "content")
 
 
+# Família e versão de um ID da Claude API: `claude-sonnet-5-6` dá (5, 6), `claude-opus-5` dá
+# (5, 0) e `claude-sonnet-4-20250514` dá (4, 0), porque a data não conta como versão.
+_VERSAO_CLAUDE = re.compile(
+    r"claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?=-|$)"
+)
+# A partir desta versão o modelo aceita `thinking: adaptive` e `output_config.effort`.
+_VERSAO_COM_ADAPTATIVO = (4, 6)
+# Folga para o raciocínio, que conta neste limite, e ainda sobra para o texto.
+MAX_TOKENS_ANTHROPIC = 16000
+ESFORCO_ANTHROPIC = "low"
+
+
+def versao_claude(modelo: str) -> tuple[int, int] | None:
+    """Versão de um ID da Claude API, ou None para IDs antigos e desconhecidos."""
+    achado = _VERSAO_CLAUDE.match(modelo.strip().lower())
+    if achado is None:
+        return None
+    return int(achado.group(1)), int(achado.group(2) or 0)
+
+
+def corpo_anthropic(sistema: str, usuario: str) -> dict[str, Any]:
+    """Corpo do pedido à Messages API para o modelo atual.
+
+    Nos modelos que aceitam (Claude 4.6 em diante, o que inclui o Sonnet 5.6 e o Opus 5.6),
+    o pedido liga o raciocínio adaptativo e pede esforço baixo. O thinking nunca vai
+    desligado: `disabled`, `between_tools` e `budget_tokens` devolvem 400 nos 5.6. Nesses
+    modelos, `temperature` não vai no pedido mesmo com `LLM_TEMPERATURE` definida, porque
+    eles recusam o campo. Em IDs antigos ou desconhecidos (`claude-haiku-4-5`,
+    `claude-3-5-haiku-latest`, nomes de proxy), `thinking` e `output_config` ficam de fora
+    e `temperature` segue `LLM_TEMPERATURE`, como antes.
+    """
+    modelo = modelo_atual()
+    corpo: dict[str, Any] = {
+        "model": modelo,
+        "max_tokens": MAX_TOKENS_ANTHROPIC,
+        "system": sistema,
+        "messages": [{"role": "user", "content": usuario}],
+    }
+    versao = versao_claude(modelo)
+    if versao is not None and versao >= _VERSAO_COM_ADAPTATIVO:
+        temperatura()  # valida a variável mesmo quando o campo não vai no pedido
+        corpo["thinking"] = {"type": "adaptive"}
+        corpo["output_config"] = {"effort": ESFORCO_ANTHROPIC}
+    else:
+        corpo.update(temperatura())
+    return corpo
+
+
 def _anthropic(sistema: str, usuario: str) -> str:
     chave = _exigir_chave("ANTHROPIC_API_KEY")
     carga = _post_json(
         "https://api.anthropic.com/v1/messages",
-        {
-            "model": modelo_atual(),
-            # O raciocínio do modelo conta neste limite. Com 1024 ele pode acabar antes do texto.
-            "max_tokens": 4096,
-            **temperatura(),
-            "system": sistema,
-            "messages": [{"role": "user", "content": usuario}],
-        },
+        corpo_anthropic(sistema, usuario),
         {
             "x-api-key": chave,
             "anthropic-version": "2023-06-01",
