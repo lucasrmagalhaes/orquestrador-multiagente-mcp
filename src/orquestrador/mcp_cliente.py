@@ -16,6 +16,7 @@ import asyncio
 import atexit
 import json
 import os
+import re
 import sys
 import threading
 from concurrent.futures import TimeoutError as TempoEsgotado
@@ -79,6 +80,15 @@ def _campo(objeto: Any, *nomes: str) -> Any:
     return None
 
 
+# Nome de ferramenta que pode aparecer na mensagem de recusa. O nome vem do servidor
+# e não é confiável: fora deste formato, ele não é repetido em `bloqueios` nem no HTTP.
+_NOME_SEGURO = re.compile(r"[a-z_][a-z0-9_]{0,63}")
+
+
+def _nome_para_exibir(nome: str) -> str:
+    return nome if _NOME_SEGURO.fullmatch(nome) else "<nome fora do formato>"
+
+
 def conferir_manifesto(agente: str, anunciadas: list[Any]) -> list[str]:
     """Problemas do manifesto anunciado pelo servidor do agente. Lista vazia se está tudo certo.
 
@@ -92,7 +102,7 @@ def conferir_manifesto(agente: str, anunciadas: list[Any]) -> list[str]:
     nomes = [str(_campo(item, "name") or "") for item in anunciadas]
     if len(set(nomes)) != len(nomes):
         problemas.append("nome de ferramenta repetido")
-    sobrando = sorted(set(nomes) - esperadas)
+    sobrando = sorted({_nome_para_exibir(nome) for nome in set(nomes) - esperadas})
     faltando = sorted(esperadas - set(nomes))
     if sobrando:
         problemas.append(f"ferramentas inesperadas: {', '.join(sobrando)}")
