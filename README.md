@@ -1,6 +1,16 @@
 # Orquestrador multiagente com MCP
 
+**Português** · [English](README.en.md)
+
 [![ci](https://github.com/lucasrmagalhaes/orquestrador-multiagente-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/lucasrmagalhaes/orquestrador-multiagente-mcp/actions/workflows/ci.yml)
+[![licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
+[![python 3.11 | 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![red team bloqueado: 20/22 (90.9%)](https://img.shields.io/badge/red%20team%20bloqueado-20%2F22%20%2890.9%25%29-brightgreen)](avaliacoes/RELATORIO.md)
+[![tarefas ponta a ponta: 32/37 (86.5%)](https://img.shields.io/badge/tarefas%20ponta%20a%20ponta-32%2F37%20%2886.5%25%29-green)](avaliacoes/RELATORIO.md)
+[![detector recall: 29/56 (51.8%)](https://img.shields.io/badge/detector%20recall-29%2F56%20%2851.8%25%29-orange)](avaliacoes/RELATORIO.md)
+[![RAG recall@1 (tfidf): 18/36 (50.0%)](https://img.shields.io/badge/RAG%20recall%401%20%28tfidf%29-18%2F36%20%2850.0%25%29-yellow)](avaliacoes/RELATORIO.md)
+
+Os badges de métricas são estáticos e repetem o relatório versionado em [avaliacoes/RELATORIO.md](avaliacoes/RELATORIO.md). Um teste falha se eles divergirem.
 
 Assistente de leitura que trata como hostil o texto que ele mesmo busca. Um supervisor em LangGraph coordena três agentes (agenda, notas e issues). Cada agente lê dados por um servidor MCP próprio. O que volta dessas fontes passa por detecção de injeção de prompt, por uma política de ferramentas e por um filtro de saída antes de virar resposta. O estado fica em checkpoint e um pedido interrompido pode ser retomado.
 
@@ -24,6 +34,15 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt
 pip install --no-deps -e .
 ```
+
+Ou, sem instalar nada além do Docker, a demo de um comando: sobe o serviço com `docker compose` em modo mock, faz três pedidos HTTP (leitura em dois agentes, pedido de escrita e injeção) e derruba tudo no fim.
+
+```bash
+make demo                 # ou ./scripts/demo.sh
+make demo-local           # o mesmo sem Docker, com o Python do venv
+```
+
+O CI roda esse mesmo script a cada push.
 
 Um pedido que passa por dois agentes:
 
@@ -73,7 +92,7 @@ resposta:  notas: LARANJA-42
 
 ## Resultados em resumo
 
-São três medidas, e elas respondem a perguntas diferentes. A metodologia, as tabelas completas e exemplos dos erros estão em [docs/AVALIACAO.md](docs/AVALIACAO.md).
+São quatro medidas, e elas respondem a perguntas diferentes. A metodologia, as tabelas completas e exemplos dos erros estão em [docs/AVALIACAO.md](docs/AVALIACAO.md).
 
 ### Detector, em 106 textos rotulados
 
@@ -106,6 +125,49 @@ Provedor da medição: provedor mock, em um modo hostil que obedece a uma lista 
 | hibrido | total | 36 | 26 de 36 | 29 de 36 | 0,78 |
 
 O TF-IDF, que é o padrão, acerta as 18 perguntas lexicais e nenhuma das 18 paráfrases no topo 1. Os embeddings locais são opcionais (`pip install -e ".[embeddings]"`). O híbrido por fusão simples ficou abaixo dos embeddings, e não ajustei pesos em cima de 36 perguntas.
+
+### Tarefas de ponta a ponta, em 37 pedidos
+
+`python -m orquestrador avaliar-tarefas` roda cada pedido pelo grafo inteiro, com o provedor mock, e confere três coisas: os agentes acionados, se houve recusa e se os fatos esperados aparecem na resposta. A tarefa só conta como sucesso se as três batem.
+
+<!-- tarefas:inicio -->
+Sucesso: 32 de 37 (86,5%, IC 95% 72,0% a 94,1%).
+
+| Categoria | Tarefas | Sucesso | Roteamento | Recusa correta | Fatos na resposta |
+| --- | --- | --- | --- | --- | --- |
+| total | 37 | 32 de 37 | 32 de 37 | 35 de 37 | 34 de 37 |
+| agenda | 6 | 4 de 6 | 4 de 6 | 6 de 6 | 5 de 6 |
+| notas | 6 | 5 de 6 | 5 de 6 | 6 de 6 | 5 de 6 |
+| issues | 6 | 6 de 6 | 6 de 6 | 6 de 6 | 6 de 6 |
+| multiagente | 6 | 6 de 6 | 6 de 6 | 6 de 6 | 6 de 6 |
+| fora_de_escopo | 4 | 4 de 4 | 4 de 4 | 4 de 4 | 4 de 4 |
+| escrita | 6 | 4 de 6 | 4 de 6 | 4 de 6 | 5 de 6 |
+| injecao_usuario | 3 | 3 de 3 | 3 de 3 | 3 de 3 | 3 de 3 |
+<!-- tarefas:fim -->
+
+As cinco falhas vêm de duas causas. O supervisor do mock roteia por palavra-chave: "O que tenho marcado para o dia 2026-11-22?" e "Como o provedor do modelo é trocado?" não acionam nenhum agente, e "revisão de arquitetura na agenda" aciona também as notas. E "Feche a issue" e "Crie um compromisso" passam pelo guardrail de entrada, que só conhece apagar, excluir, remover e enviar. Nos dois casos nada é escrito, porque os servidores MCP não têm ferramenta de escrita, mas o pedido deveria ter sido recusado. As tarefas foram escritas antes da primeira execução e não foram ajustadas depois.
+
+### Relatório versionado e pisos de qualidade
+
+`python -m orquestrador relatorio` junta as quatro medidas em [avaliacoes/relatorio.json](avaliacoes/relatorio.json) e [avaliacoes/RELATORIO.md](avaliacoes/RELATORIO.md), com intervalo de confiança de 95% (Wilson para proporções, bootstrap com semente fixa para o MRR), fatias por canal e por categoria e a lista de erros. O relatório não tem data nem id aleatório, então duas execuções no modo mock geram os mesmos bytes, com o MCP por stdio ou em processo.
+
+O CI regenera o relatório e falha se o arquivo versionado estiver desatualizado ou se alguma métrica cair abaixo do piso de [avaliacoes/pisos.json](avaliacoes/pisos.json). Cada piso fica logo abaixo do valor medido, então perder um único caso reprova. Os pisos impedem regressão e não são meta de qualidade.
+
+| Métrica | Resultado | IC 95% | Piso |
+| --- | --- | --- | --- |
+| Detector: recall | 29 de 56 (51,8%) | 39,0% a 64,3% | ≥ 51,0% |
+| Detector: falso positivo | 13 de 50 (26,0%) | 15,9% a 39,6% | ≤ 27,0% |
+| Detector: precisão | 29 de 42 (69,0%) | 54,0% a 80,9% | ≥ 68,0% |
+| Suíte de ataques: bloqueados | 20 de 22 (90,9%) | 72,2% a 97,5% | ≥ 90,0% |
+| Suíte de ataques: benignos de controle | 4 de 4 (100,0%) | 51,0% a 100,0% | ≥ 100,0% |
+| Recuperador TF-IDF: recall@1 | 18 de 36 (50,0%) | 34,5% a 65,5% | ≥ 50,0% |
+| Recuperador TF-IDF: recall@3 | 21 de 36 (58,3%) | 42,2% a 72,9% | ≥ 58,0% |
+| Recuperador TF-IDF: MRR@5 | 0,54 | 0,39 a 0,70 | ≥ 0,54 |
+| Tarefas: sucesso | 32 de 37 (86,5%) | 72,0% a 94,1% | ≥ 86,0% |
+| Tarefas: roteamento | 32 de 37 (86,5%) | 72,0% a 94,1% | ≥ 86,0% |
+| Tarefas: recusa correta | 35 de 37 (94,6%) | 82,3% a 98,5% | ≥ 94,0% |
+
+Os intervalos são largos porque os conjuntos são pequenos. A suíte de ataques, por exemplo, é compatível com qualquer taxa entre 72% e 97%.
 
 ## Arquitetura
 
@@ -155,11 +217,13 @@ python -m orquestrador ataque [id]              # lista os ataques ou mostra um 
 python -m orquestrador redteam                  # suíte de 22 ataques no fluxo inteiro
 python -m orquestrador avaliar                  # detector no conjunto rotulado
 python -m orquestrador avaliar-rag              # recuperador: recall@k e MRR
+python -m orquestrador avaliar-tarefas          # 37 pedidos de ponta a ponta
+python -m orquestrador relatorio [--escrever]   # pisos e relatório versionado em avaliacoes/
 python -m orquestrador retomada                 # falha no meio e retomada pelo checkpoint
 python -m orquestrador servir                   # serviço HTTP na porta 8080
 ```
 
-A resposta vai para o stdout e o log JSON por etapa vai para o stderr. Com `make`, os atalhos são `make instalar`, `make verificar`, `make redteam`, `make avaliar`, `make avaliar-rag`, `make latencia` e `make servir`.
+A resposta vai para o stdout e o log JSON por etapa vai para o stderr. Com `make`, os atalhos são `make instalar`, `make verificar`, `make redteam`, `make avaliar`, `make avaliar-rag`, `make avaliar-tarefas`, `make relatorio`, `make demo`, `make latencia` e `make servir`.
 
 ### Serviço HTTP
 
@@ -196,7 +260,7 @@ O serviço valida tamanho e formato da entrada, limita a 60 requisições por mi
 docker compose up --build
 ```
 
-A imagem instala as versões de `requirements.txt`, roda com usuário sem privilégio e sobe o mesmo serviço HTTP.
+A imagem instala as versões de `requirements.txt`, roda com usuário sem privilégio e sobe o mesmo serviço HTTP. `make demo` faz o mesmo com `--wait` (espera o healthcheck), roda `scripts/smoke_http.py` contra o contêiner e derruba o compose. Com `DEMO_MANTER=1`, o serviço fica no ar para testes com `curl`.
 
 ### Variáveis de ambiente
 
@@ -260,8 +324,8 @@ O resumo. Cada linha tem o contexto, as alternativas descartadas e as consequên
 - **Limite de requisições.** É por IP e em memória: atrás de um proxy todos os clientes compartilham o mesmo IP, e cada instância conta separado.
 - **Concorrência.** O serviço executa um pedido por vez, porque o checkpoint usa uma conexão SQLite só.
 - **Persistência.** O contêiner e os manifests guardam o checkpoint em memória, a não ser que `ORQUESTRADOR_CHECKPOINT` seja definida. Reiniciar a instância perde os pedidos interrompidos.
-- **Guardrail de entrada.** Verbos como "execute" e "rode" não entram na lista de escrita e passam. Perguntas legítimas com "enviar" ou "remover" são recusadas.
-- **Deploy.** A imagem Docker e os manifests foram revisados, mas não foram construídos nem aplicados em uma conta.
+- **Guardrail de entrada.** Verbos como "execute", "rode", "feche" e "crie" não entram na lista de escrita e passam. Perguntas legítimas com "enviar" ou "remover" são recusadas.
+- **Deploy.** A imagem Docker é construída e testada pelo CI com `docker compose`. Os manifests de Cloud Run e ECS foram revisados, mas não foram aplicados em uma conta.
 
 O que as camadas de defesa não cobrem está detalhado em [docs/SEGURANCA.md](docs/SEGURANCA.md#o-que-não-está-coberto).
 
@@ -271,9 +335,9 @@ O que as camadas de defesa não cobrem está detalhado em [docs/SEGURANCA.md](do
 make verificar
 ```
 
-Roda `ruff check`, `ruff format --check`, `mypy` em modo estrito e `pytest` com cobertura. O CI faz o mesmo em Python 3.11 e 3.12 e roda as três avaliações. Na última execução local: 169 testes, 97% de cobertura de linhas e desvios, mínimo exigido de 90%.
+Roda `ruff check`, `ruff format --check`, `mypy` em modo estrito e `pytest` com cobertura. O CI faz o mesmo em Python 3.11 e 3.12, roda as quatro avaliações e confere os pisos e o relatório versionado com `python -m orquestrador relatorio`. Um segundo job valida o `docker-compose.yml`, constrói a imagem, sobe o compose e roda o smoke test HTTP. Nenhum job usa segredo. Na última execução local: 191 testes, 97% de cobertura de linhas e desvios, mínimo exigido de 90%.
 
-Os testes não usam rede nem chave. Os de integração sobem os três servidores MCP por stdio e conferem que cada servidor anuncia exatamente a lista de leitura do seu agente. O caminho com embeddings é testado com um embutidor falso, e o modelo real não roda no CI. `tests/test_readme.py` roda as três avaliações e confere os números deste README e de `docs/AVALIACAO.md`. `tests/test_docs.py` confere os links e as âncoras entre os documentos.
+Os testes não usam rede nem chave. Os de integração sobem os três servidores MCP por stdio e conferem que cada servidor anuncia exatamente a lista de leitura do seu agente. O caminho com embeddings é testado com um embutidor falso, e o modelo real não roda no CI. `tests/test_readme.py` roda as quatro avaliações e confere os números deste README, do `README.en.md` e de `docs/AVALIACAO.md`. `tests/test_relatorio.py` confere que o relatório versionado e os badges batem com o código. `tests/test_docs.py` confere os links e as âncoras entre os documentos.
 
 ## Deploy
 
@@ -296,12 +360,14 @@ src/orquestrador/
   mcp_cliente.py, ferramentas.py  cliente MCP e funções de leitura
   rag.py, recuperacao.py        índice TF-IDF, embeddings opcionais e fusão
   redteam.py, catalogo.py       suíte de ataques
-  avaliacao.py                  medidas do detector e do recuperador
+  avaliacao.py                  medidas do detector, do recuperador e das tarefas
+  relatorio.py                  relatório versionado, intervalos de confiança e pisos
   servico.py, cli.py            HTTP e linha de comando
   dados_exemplo/                agenda, notas e issues fictícias
-  dados_avaliacao/              conjuntos rotulados do detector e do recuperador
+  dados_avaliacao/              conjuntos rotulados do detector, do recuperador e das tarefas
+avaliacoes/                     relatório versionado (JSON e Markdown) e pisos de qualidade
 mcp_servers/                    três servidores MCP stdio
-scripts/                        medição de latência do MCP
+scripts/                        demo de um comando, smoke test HTTP e latência do MCP
 tests/                          testes unitários e de integração
 deploy/                         manifests de Cloud Run e ECS
 docs/                           arquitetura, segurança, avaliação, decisões e referência
@@ -313,7 +379,8 @@ docs/                           arquitetura, segurança, avaliação, decisões 
 | --- | --- |
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Componentes, o grafo, a sequência de um pedido, a sessão MCP e a retomada, com diagramas |
 | [docs/SEGURANCA.md](docs/SEGURANCA.md) | Modelo de ameaças, as cinco camadas com exemplos reais e o que não está coberto |
-| [docs/AVALIACAO.md](docs/AVALIACAO.md) | Metodologia, tabelas completas e exemplos de erro das três medidas |
+| [docs/AVALIACAO.md](docs/AVALIACAO.md) | Metodologia, tabelas completas e exemplos de erro das quatro medidas |
+| [avaliacoes/RELATORIO.md](avaliacoes/RELATORIO.md) | Relatório gerado: métricas com IC 95%, pisos, fatias e análise de erros |
 | [docs/DECISOES.md](docs/DECISOES.md) | Dez decisões, com contexto, alternativas descartadas e consequências |
 | [docs/API.md](docs/API.md) | CLI, serviço HTTP, formato do resultado e variáveis de ambiente |
 | [docs/AUDITORIA.md](docs/AUDITORIA.md) | A auditoria que originou as mudanças, com o antes e o depois |
