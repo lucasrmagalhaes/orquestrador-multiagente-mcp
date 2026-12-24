@@ -459,11 +459,14 @@ _DEFINICAO_REF = re.compile(rf"\[[^\[\]\n]{{1,999}}\]:[ \t]*{_DESTINO_EXTERNO}\S
 # Tag que busca recurso ou leva a outro lugar, e qualquer tag com atributo de URL ou
 # de estilo ("<a href>", "<input src>", "<body background>", "<div style=...url()>").
 # A tag termina no ">" ou no próximo "<": o navegador lê "<img src=x <y>" como uma tag só.
+# Sem ">", a troca para no fim da linha, para "< a meta" ou "<a definir" em texto comum
+# não levar o resto da resposta. O navegador não abre tag com espaço depois do "<" e
+# aceita "/" como separador de atributo ("<div/style=...>").
 _HTML_ATIVO = re.compile(
-    r"<\s*/?\s*(?:img|iframe|frame|script|object|embed|link|meta|base|svg|video|audio|"
-    r"source|picture|style|form|input|a)\b[^<>]*>?"
-    r"|<[a-z][a-z0-9-]*\s[^<>]*?\b(?:src|href|srcset|background|action|formaction|poster|"
-    r"data|style)\s*=[^<>]*>?",
+    r"</?(?:img|iframe|frame|script|object|embed|link|meta|base|svg|video|audio|"
+    r"source|picture|style|form|input|a)\b(?:[^<>]*>|[^<>\n]*)"
+    r"|<[a-z][a-z0-9-]*[\s/][^<>]*?\b(?:src|href|srcset|background|action|formaction|poster|"
+    r"data|style)\s*=(?:[^<>]*>|[^<>\n]*)",
     re.IGNORECASE,
 )
 
