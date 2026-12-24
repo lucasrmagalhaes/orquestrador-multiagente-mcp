@@ -146,6 +146,17 @@ def test_relatorio_e_deterministico_e_tem_fatias_e_erros(gerado):
         assert 0.0 <= baixo <= metrica["valor"] <= alto <= 1.0
 
 
+def test_badges_dos_readmes_batem_com_o_relatorio(gerado):
+    for idioma, nome in (("pt", "README.md"), ("en", "README.en.md")):
+        texto = (RAIZ / nome).read_text(encoding="utf-8")
+        for badge in relatorio.badges(gerado, idioma):
+            assert badge in texto, (nome, badge)
+    assert relatorio.badges(gerado)[0].startswith(
+        "[![red team bloqueado: 20/22 (90.9%)](https://img.shields.io/badge/"
+        "red%20team%20bloqueado-20%2F22%20%2890.9%25%29-brightgreen)]"
+    )
+
+
 def _copiar_pisos(destino: Path) -> Path:
     destino.mkdir(exist_ok=True)
     shutil.copy(relatorio.PISOS, destino / "pisos.json")
