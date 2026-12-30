@@ -146,7 +146,7 @@ sqlite-vec==0.1.9
     # via langgraph-checkpoint-sqlite
 sse-starlette==3.7.1
     # via mcp
-starlette==1.10.0
+starlette==1.11.2
     # via
     #   mcp
     #   sse-starlette
