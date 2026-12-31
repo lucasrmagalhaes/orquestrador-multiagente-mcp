@@ -22,6 +22,14 @@ if [ "$MODO" = "local" ]; then
   PID=$!
   parar() { kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; }
 else
+  # Em contêiner o serviço só inicia com senha. Sem uma definida, a demo cria uma descartável.
+  if [ -z "${ORQUESTRADOR_TOKEN:-}" ]; then
+    ORQUESTRADOR_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+    if [ "${DEMO_MANTER:-0}" = "1" ]; then
+      echo "== token desta demo: ${ORQUESTRADOR_TOKEN}"
+    fi
+  fi
+  export ORQUESTRADOR_TOKEN
   echo "== docker compose up --build --wait (LLM_PROVIDER=mock, sem chave)"
   $DOCKER compose up --build --detach --wait
   parar() {

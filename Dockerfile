@@ -26,6 +26,10 @@ ENV LLM_PROVIDER=mock \
     ORQUESTRADOR_RAIZ=/app \
     PORT=8080
 
+# Dentro do contêiner o serviço precisa ouvir na rede dele. Por isso ele só inicia com
+# ORQUESTRADOR_TOKEN definida.
+ENV ORQUESTRADOR_HOST=0.0.0.0
+
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

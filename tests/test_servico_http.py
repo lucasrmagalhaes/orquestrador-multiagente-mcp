@@ -191,7 +191,7 @@ def test_servir_usa_a_porta_do_ambiente(monkeypatch):
     monkeypatch.setattr(servico, "Servidor", ServidorFalso)
     monkeypatch.setenv("PORT", "9191")
     servico.servir()
-    assert criados == [("0.0.0.0", 9191), "servindo"]
+    assert criados == [("127.0.0.1", 9191), "servindo"]
 
 
 def test_retomar_sem_pedido_interrompido_devolve_404(subir):

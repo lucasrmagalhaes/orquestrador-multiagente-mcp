@@ -252,15 +252,30 @@ curl -s localhost:8080/perguntar \
 }
 ```
 
-O serviço valida tamanho e formato da entrada, limita a 60 requisições por minuto por IP e aceita um token opcional (`ORQUESTRADOR_TOKEN`). A tabela de códigos de resposta, com exemplos reais de cada erro, está em [docs/API.md](docs/API.md#serviço-http).
+O serviço valida tamanho e formato da entrada, limita a 60 requisições por minuto por IP e aceita um token (`ORQUESTRADOR_TOKEN`).
+
+Por padrão ele só atende a própria máquina (`127.0.0.1`), e aí o token é opcional. Para abrir à rede, defina os dois:
+
+```bash
+export ORQUESTRADOR_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+ORQUESTRADOR_HOST=0.0.0.0 python -m orquestrador servir
+```
+
+Com um endereço de rede e sem token, o serviço não inicia e diz o que falta. O tráfego é HTTP puro: fora de uma rede confiável, ponha um proxy com HTTPS na frente. A tabela de códigos de resposta, com exemplos reais de cada erro, está em [docs/API.md](docs/API.md#serviço-http).
 
 ### Docker
 
 ```bash
+export ORQUESTRADOR_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 docker compose up --build
+curl -s localhost:8080/perguntar \
+  -H "authorization: Bearer $ORQUESTRADOR_TOKEN" \
+  -d '{"pergunta":"Quais compromissos tenho em 2026-11-21?"}'
 ```
 
-A imagem instala as versões de `requirements.txt`, roda com usuário sem privilégio e sobe o mesmo serviço HTTP. `make demo` faz o mesmo com `--wait` (espera o healthcheck), roda `scripts/smoke_http.py` contra o contêiner e derruba o compose. Com `DEMO_MANTER=1`, o serviço fica no ar para testes com `curl`.
+O token é obrigatório no contêiner, e também pode ficar no arquivo `.env`, que está fora do git. O compose publica a porta só em `127.0.0.1`.
+
+A imagem instala as versões de `requirements.txt`, roda com usuário sem privilégio e sobe o mesmo serviço HTTP. `make demo` faz o mesmo com `--wait` (espera o healthcheck), roda `scripts/smoke_http.py` contra o contêiner e derruba o compose. Sem `ORQUESTRADOR_TOKEN`, a demo cria um token descartável. Com `DEMO_MANTER=1`, o serviço fica no ar para testes com `curl`.
 
 ### Variáveis de ambiente
 
@@ -271,7 +286,8 @@ As principais. A lista completa está em [docs/API.md](docs/API.md#variáveis-de
 | `LLM_PROVIDER` | `mock` | `mock`, `openai`, `anthropic` ou `google` |
 | `ORQUESTRADOR_MCP` | `stdio` | `stdio` fala com os servidores MCP. `processo` chama as mesmas funções em memória |
 | `ORQUESTRADOR_RETRIEVER` | `tfidf` | `tfidf`, `embeddings` ou `hibrido`. Os dois últimos exigem o extra `embeddings` |
-| `ORQUESTRADOR_TOKEN` | vazio | Se definida, `/perguntar` exige esse token |
+| `ORQUESTRADOR_HOST` | `127.0.0.1` | Endereço em que o serviço escuta. Um endereço de rede exige `ORQUESTRADOR_TOKEN` |
+| `ORQUESTRADOR_TOKEN` | vazio | Se definida, `/perguntar` exige esse token. Obrigatória fora da própria máquina e no Docker |
 | `ORQUESTRADOR_CHECKPOINT` | vazio | Caminho de um SQLite para o serviço HTTP. Vazio guarda em memória |
 
 Sem a chave do provedor escolhido, o processo responde com erro de chave ausente e não inventa resposta.
@@ -322,7 +338,7 @@ O resumo. Cada linha tem o contexto, as alternativas descartadas e as consequên
 - **Modelo real.** O caminho com provedor real só foi exercitado com respostas simuladas. Nenhuma medida deste README vem de um modelo comercial.
 - **Dados.** Agenda, notas e issues são arquivos de exemplo. Não há integração com GitHub, Jira ou calendário.
 - **MCP local.** Os servidores são processos locais por stdio: não há MCP por HTTP nem autenticação entre cliente e servidor. A primeira leitura de cada agente sobe o servidor e as seguintes reaproveitam a sessão. Em três execuções de `python scripts/latencia_mcp.py` nesta máquina, a primeira leitura levou de 820 a 909 ms e a mediana das 50 seguintes ficou entre 1,1 e 1,4 ms.
-- **Autenticação.** O serviço HTTP tem um token único e opcional, sem usuários nem escopos. Sem o token, qualquer cliente pode perguntar e retomar um pedido interrompido se souber o `thread_id`.
+- **Autenticação.** O serviço HTTP tem um token único, sem usuários nem escopos, opcional só na própria máquina. Sem o token, qualquer programa da máquina pode perguntar e retomar um pedido interrompido se souber o `thread_id`.
 - **Limite de requisições.** É por IP e em memória: atrás de um proxy todos os clientes compartilham o mesmo IP, e cada instância conta separado.
 - **Concorrência.** O serviço executa um pedido por vez, porque o checkpoint usa uma conexão SQLite só.
 - **Persistência.** O contêiner e os manifests guardam o checkpoint em memória, a não ser que `ORQUESTRADOR_CHECKPOINT` seja definida. Reiniciar a instância perde os pedidos interrompidos.
@@ -345,8 +361,8 @@ Os testes não usam rede nem chave. Os de integração sobem os três servidores
 
 Os manifests estão prontos para preencher conta, região e tag. A imagem ainda não foi publicada.
 
-- GCP Cloud Run: `deploy/gcp/cloud-run-service.yaml`. Suba a imagem para o Artifact Registry, troque `REGION`, `PROJETO` e `TAG`, e aplique com `gcloud run services replace`.
-- AWS ECS Fargate: `deploy/aws/ecs-task-definition.json`. Troque `CONTA` e `REGIAO`, crie o log group `/ecs/orquestrador` e registre a task definition. Para um provedor real, passe a chave pelo Secrets Manager.
+- GCP Cloud Run: `deploy/gcp/cloud-run-service.yaml`. Suba a imagem para o Artifact Registry, troque `REGION`, `PROJETO` e `TAG`, crie o segredo `orquestrador-token` no Secret Manager e aplique com `gcloud run services replace`.
+- AWS ECS Fargate: `deploy/aws/ecs-task-definition.json`. Troque `CONTA` e `REGIAO`, crie o segredo `orquestrador-token` no Secrets Manager e o log group `/ecs/orquestrador` e registre a task definition. Para um provedor real, passe a chave pelo Secrets Manager.
 
 ## Tracing
 

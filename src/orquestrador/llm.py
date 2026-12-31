@@ -62,7 +62,11 @@ class ChaveAusente(RuntimeError):
 
 
 class ProvedorErro(RuntimeError):
-    """A chamada ao provedor real falhou."""
+    """A chamada ao provedor real falhou. `publico` é o que o cliente HTTP pode ver."""
+
+    def __init__(self, mensagem: str, publico: str | None = None) -> None:
+        super().__init__(mensagem)
+        self.publico = publico if publico is not None else mensagem
 
 
 @dataclass
@@ -355,7 +359,9 @@ def _post_json(url: str, corpo: dict[str, Any], cabecalhos: dict[str, str]) -> d
                 time.sleep(_espera(tentativa, retry_after))
                 continue
             detalhe = exc.read().decode("utf-8", errors="replace")[:500]
-            raise ProvedorErro(f"HTTP {exc.code}: {detalhe}") from exc
+            raise ProvedorErro(
+                f"HTTP {exc.code}: {detalhe}", publico=f"HTTP {exc.code} do provedor"
+            ) from exc
         except urllib.error.URLError as exc:
             if tentativa < total:
                 time.sleep(_espera(tentativa, None))

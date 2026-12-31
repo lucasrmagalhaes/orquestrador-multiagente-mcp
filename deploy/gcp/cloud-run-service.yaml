@@ -24,6 +24,11 @@ spec:
               value: stdio
             - name: ORQUESTRADOR_RAIZ
               value: /app
+            - name: ORQUESTRADOR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: orquestrador-token
+                  key: latest
           resources:
             limits:
               cpu: "1"

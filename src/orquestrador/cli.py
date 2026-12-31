@@ -91,9 +91,13 @@ def main(argv: list[str] | None = None) -> int:
         demonstrar()
         return 0
     if comando == "servir":
-        from orquestrador.servico import servir
+        from orquestrador.servico import ServicoAberto, servir
 
-        servir()
+        try:
+            servir()
+        except ServicoAberto as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
         return 0
     if comando == "perguntar":
         if len([item for item in argumentos[1:] if item != "--json"]) < 1:

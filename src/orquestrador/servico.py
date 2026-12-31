@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -14,6 +15,7 @@ from collections import deque
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import urlsplit
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
@@ -26,6 +28,9 @@ from orquestrador.tracing import logger
 
 LIMITE_CORPO_BYTES = 16 * 1024
 LIMITE_PERGUNTA = 2000
+HOST_PADRAO = "127.0.0.1"
+# Segundos sem receber nada do cliente até a conexão ser fechada.
+ESPERA_CLIENTE = 30
 _THREAD_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _MAX_CLIENTES = 10_000
 
@@ -36,6 +41,10 @@ class PedidoInvalido(ValueError):
     def __init__(self, status: int, mensagem: str) -> None:
         super().__init__(mensagem)
         self.status = status
+
+
+class ServicoAberto(RuntimeError):
+    """O serviço ficaria aberto para a rede sem senha."""
 
 
 class LimitadorDeTaxa:
@@ -72,8 +81,37 @@ def limite_por_minuto() -> int:
 
 
 def token_de_acesso() -> str:
-    """Token exigido em /perguntar. Vazio deixa o serviço aberto, como na demonstração."""
+    """Token exigido em /perguntar. Vazio só é aceito com o serviço na própria máquina."""
     return os.environ.get("ORQUESTRADOR_TOKEN", "").strip()
+
+
+def _e_local(host: str | None) -> bool:
+    """Só a própria máquina. Nome desconhecido e host vazio contam como rede."""
+    if not host:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _host_da_url(url: str) -> str | None:
+    try:
+        return urlsplit(url).hostname
+    except ValueError:
+        return None
+
+
+def conferir_exposicao(host: str, token: str) -> None:
+    if token or _e_local(host):
+        return
+    raise ServicoAberto(
+        f"O serviço não iniciou: o endereço {host!r} abre para a rede e falta a senha. "
+        "Defina ORQUESTRADOR_TOKEN, ou use ORQUESTRADOR_HOST=127.0.0.1 para atender "
+        "só esta máquina."
+    )
 
 
 def criar_checkpointer() -> BaseCheckpointSaver[Any]:
@@ -117,16 +155,19 @@ class Servidor(ThreadingHTTPServer):
         checkpointer: BaseCheckpointSaver[Any] | None = None,
         limitador: LimitadorDeTaxa | None = None,
     ) -> None:
+        self.token = token_de_acesso()
+        # Antes de abrir a porta, para não haver nem um instante exposto.
+        conferir_exposicao(endereco[0], self.token)
         super().__init__(endereco, Tratador)
         self.checkpointer = checkpointer if checkpointer is not None else criar_checkpointer()
         self.limitador = limitador or LimitadorDeTaxa(limite_por_minuto())
-        self.token = token_de_acesso()
         # O grafo roda um pedido por vez: a conexão SQLite do checkpoint é uma só.
         self.trava = threading.Lock()
 
 
 class Tratador(BaseHTTPRequestHandler):
     server: Servidor
+    timeout = ESPERA_CLIENTE
 
     def do_GET(self) -> None:
         if self.path.split("?", 1)[0] == "/health":
@@ -141,6 +182,10 @@ class Tratador(BaseHTTPRequestHandler):
         if not self.server.limitador.permitir(self.client_address[0]):
             self.close_connection = True
             self._json(429, {"erro": "muitas requisicoes"}, {"Retry-After": "60"})
+            return
+        if not self.server.token and not self._veio_desta_maquina():
+            self.close_connection = True
+            self._json(403, {"erro": "sem ORQUESTRADOR_TOKEN, so atende a propria maquina"})
             return
         if not self._autorizado():
             self.close_connection = True
@@ -172,7 +217,10 @@ class Tratador(BaseHTTPRequestHandler):
             self._json(503, {"erro": str(exc)})
             return
         except ProvedorErro as exc:
-            self._json(502, {"erro": str(exc)})
+            # O corpo do erro pode citar a conta e parte da chave. Ele só vai para o log.
+            detalhe = {"etapa": "provedor", "thread_id": thread_id, "erro": str(exc)}
+            logger.warning(json.dumps(detalhe, ensure_ascii=False))
+            self._json(502, {"erro": exc.publico})
             return
         except Exception:
             # O detalhe fica no log do servidor e não vai para o cliente.
@@ -193,12 +241,26 @@ class Tratador(BaseHTTPRequestHandler):
             },
         )
 
+    def _veio_desta_maquina(self) -> bool:
+        """Barra o site aberto no navegador que tenta usar o serviço local sem senha.
+
+        O `Host` pega o DNS trocado para 127.0.0.1 e o `Origin` pega o POST entre sites.
+        """
+        origem = self.headers.get("Origin")
+        return _e_local(_host_da_url(f"//{self.headers.get('Host', '')}")) and (
+            origem is None or _e_local(_host_da_url(origem))
+        )
+
     def _autorizado(self) -> bool:
         if not self.server.token:
             return True
         recebido = self.headers.get("Authorization", "")
-        esperado = f"Bearer {self.server.token}"
-        return hmac.compare_digest(recebido.encode("utf-8"), esperado.encode("utf-8"))
+        esperado = f"Bearer {self.server.token}".encode()
+        # O http.server lê o cabeçalho como latin-1. Token com acento pode chegar em
+        # latin-1 (clientes Python) ou em UTF-8 (curl), e os dois valem.
+        return hmac.compare_digest(recebido.encode("utf-8"), esperado) or hmac.compare_digest(
+            recebido.encode("latin-1", "replace"), esperado
+        )
 
     def _ler_corpo(self) -> object:
         try:
@@ -213,8 +275,14 @@ class Tratador(BaseHTTPRequestHandler):
             self.close_connection = True
             raise PedidoInvalido(413, f"corpo acima de {LIMITE_CORPO_BYTES} bytes")
         try:
-            return json.loads(self.rfile.read(tamanho).decode("utf-8") or "{}")
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            corpo = self.rfile.read(tamanho)
+        except TimeoutError as exc:
+            self.close_connection = True
+            raise PedidoInvalido(408, "o corpo nao chegou a tempo") from exc
+        try:
+            return json.loads(corpo.decode("utf-8") or "{}")
+        except (ValueError, RecursionError) as exc:
+            # ValueError cobre JSON e UTF-8 inválidos e número com dígitos demais.
             raise PedidoInvalido(400, "json invalido") from exc
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -233,7 +301,9 @@ class Tratador(BaseHTTPRequestHandler):
         self.wfile.write(corpo)
 
 
-def servir(host: str = "0.0.0.0", porta: int | None = None) -> None:
+def servir(host: str | None = None, porta: int | None = None) -> None:
+    if host is None:
+        host = os.environ.get("ORQUESTRADOR_HOST", "").strip() or HOST_PADRAO
     escolhida = porta if porta is not None else int(os.environ.get("PORT", "8080"))
     httpd = Servidor((host, escolhida))
     httpd.serve_forever()

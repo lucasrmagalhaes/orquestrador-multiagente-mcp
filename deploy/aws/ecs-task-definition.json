@@ -24,6 +24,12 @@
         {"name": "ORQUESTRADOR_RAIZ", "value": "/app"},
         {"name": "PORT", "value": "8080"}
       ],
+      "secrets": [
+        {
+          "name": "ORQUESTRADOR_TOKEN",
+          "valueFrom": "arn:aws:secretsmanager:REGIAO:CONTA:secret:orquestrador-token"
+        }
+      ],
       "healthCheck": {
         "command": [
           "CMD-SHELL",
