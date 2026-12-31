@@ -83,24 +83,26 @@ langgraph-checkpoint==4.3.2
     #   langgraph
     #   langgraph-checkpoint-sqlite
     #   langgraph-prebuilt
-langgraph-checkpoint-sqlite==3.1.3
+langgraph-checkpoint-sqlite==3.2.0
     # via orquestrador-multiagente (pyproject.toml)
 langgraph-prebuilt==1.1.3
     # via langgraph
 langgraph-sdk==0.4.14
     # via langgraph
-langsmith==0.16.8
+langsmith==0.18.0
     # via langchain-core
 mcp==2.3.0
     # via orquestrador-multiagente (pyproject.toml)
 mcp-types==2.3.0
     # via mcp
+meteorjson==3.13.0
+    # via
+    #   langgraph-checkpoint-sqlite
+    #   langsmith
 opentelemetry-api==1.45.3
     # via mcp
 orjson==3.13.0
-    # via
-    #   langgraph-sdk
-    #   langsmith
+    # via langgraph-sdk
 ormsgpack==1.13.1
     # via langgraph-checkpoint
 packaging==26.4
@@ -144,9 +146,9 @@ sniffio==1.3.1
     # via langsmith
 sqlite-vec==0.1.9
     # via langgraph-checkpoint-sqlite
-sse-starlette==3.7.1
+sse-starlette==4.0.1
     # via mcp
-starlette==1.10.0
+starlette==1.11.2
     # via
     #   mcp
     #   sse-starlette
@@ -177,7 +179,7 @@ typing-inspection==0.4.5
     #   pydantic
 urllib3==2.8.0
     # via requests
-uuid-utils==0.20.0
+uuid-utils==1.3.0
     # via
     #   langchain-core
     #   langsmith
