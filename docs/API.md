@@ -104,15 +104,26 @@ O intervalo de 0,8 segundo entre o primeiro e o segundo evento é a subida do se
 | `relatorio` | Cada métrica com IC 95% e a conferência dos pisos | 0. Com piso violado ou relatório versionado desatualizado, 1 |
 | `relatorio --escrever` | Os caminhos gravados em `avaliacoes/` e a conferência dos pisos | 0. Com piso violado, 1 |
 | `retomada` | O roteiro de falha e retomada com um SQLite temporário | 0 |
-| `servir` | Nada. Sobe o serviço na porta de `PORT` | Não retorna |
+| `servir` | Nada. Sobe o serviço em `ORQUESTRADOR_HOST` e `PORT` | Não retorna. Com endereço de rede e sem token, 2 |
 
 Os exemplos de `ataque <id>` estão em [SEGURANCA.md](SEGURANCA.md#as-camadas-com-exemplos-reais). As tabelas de `redteam`, `avaliar`, `avaliar-rag` e `avaliar-tarefas` estão em [AVALIACAO.md](AVALIACAO.md). O relatório completo está em [avaliacoes/RELATORIO.md](../avaliacoes/RELATORIO.md).
 
 ## Serviço HTTP
 
 ```bash
-python -m orquestrador servir          # porta 8080, ou a de PORT
+python -m orquestrador servir          # 127.0.0.1, porta 8080, ou os de ORQUESTRADOR_HOST e PORT
 ```
+
+Sem `ORQUESTRADOR_TOKEN`, o serviço só aceita escutar na própria máquina e só atende `/perguntar` se `Host` e `Origin` forem locais. Isso impede que um site aberto no navegador use o serviço. Com endereço de rede e sem token, ele não inicia:
+
+```text
+$ ORQUESTRADOR_HOST=0.0.0.0 python -m orquestrador servir
+O serviço não iniciou: o endereço '0.0.0.0' abre para a rede e falta a senha. Defina ORQUESTRADOR_TOKEN, ou use ORQUESTRADOR_HOST=127.0.0.1 para atender só esta máquina.
+```
+
+O token precisa de pelo menos 16 caracteres quando o endereço é de rede, o que inclui o contêiner.
+
+Uma conexão parada por 30 segundos é fechada. O pedido inteiro tem 60 segundos para chegar, mesmo que o cliente nunca pare de enviar. O serviço mantém até 64 conexões abertas e roda um pedido por vez. A espera na fila é de até 30 segundos, e um pedido que já começou não é interrompido.
 
 ### `GET /health`
 
@@ -191,12 +202,16 @@ $ curl -s localhost:8080/perguntar -H 'content-type: application/json' \
 | 200 | Pedido atendido ou recusado pelos guardrails | O resultado |
 | 400 | JSON inválido, corpo que não é objeto, tipo errado, pergunta vazia, `thread_id` fora do formato, retomada sem `thread_id` | `{"erro": "..."}` |
 | 401 | Token exigido e ausente ou errado | `{"erro": "token ausente ou invalido"}` |
+| 403 | Serviço sem token e `Host` ou `Origin` de fora da máquina | `{"erro": "..."}` |
 | 404 | Caminho desconhecido, ou retomada de uma thread que não existe ou já terminou | `{"erro": "..."}` |
+| 408 | O corpo parou de chegar por 30 segundos, ou o pedido passou de 60 segundos | `{"erro": "o corpo nao chegou a tempo"}` |
 | 409 | O pedido foi interrompido e pode ser retomado | `{"erro": "...", "thread_id": "...", "retomavel": true}` |
 | 413 | Corpo acima de 16 KiB ou pergunta acima de 2000 caracteres | `{"erro": "..."}` |
 | 429 | Mais de 60 requisições por minuto no mesmo IP. Vem com `Retry-After: 60` | `{"erro": "muitas requisicoes"}` |
 | 500 | Erro não previsto. O detalhe fica só no log do servidor | `{"erro": "erro interno", "thread_id": "..."}` |
-| 502 | O provedor de LLM respondeu com erro depois das tentativas | `{"erro": "..."}` |
+| 502 | O provedor de LLM respondeu com erro depois das tentativas. O corpo do erro fica só no log | `{"erro": "..."}` |
+| 503 | Mais de 30 segundos na fila. Vem com `Retry-After: 30`, e o pedido não chegou a rodar | `{"erro": "servico ocupado"}` |
+| 503 | Mais de 64 conexões abertas. Vem com `Retry-After: 5` | `{"erro": "muitas conexoes abertas"}` |
 | 503 | O provedor escolhido precisa de uma chave que não está no ambiente | `{"erro": "..."}` |
 
 Respostas de erro reais:
@@ -287,7 +302,8 @@ Todas são opcionais. O `.env.example` tem a lista com placeholders. O processo 
 | Variável | Padrão | Efeito |
 | --- | --- | --- |
 | `PORT` | `8080` | Porta do serviço |
-| `ORQUESTRADOR_TOKEN` | vazio | Se definida, `/perguntar` exige esse token |
+| `ORQUESTRADOR_HOST` | `127.0.0.1` (`0.0.0.0` na imagem Docker) | Endereço IPv4 em que o serviço escuta. Fora da própria máquina, exige `ORQUESTRADOR_TOKEN` |
+| `ORQUESTRADOR_TOKEN` | vazio | Se definida, `/perguntar` exige esse token. Obrigatória com endereço de rede, com pelo menos 16 caracteres |
 | `ORQUESTRADOR_LIMITE_POR_MINUTO` | `60` | Requisições por IP a cada 60 segundos. Zero desliga |
 | `ORQUESTRADOR_CHECKPOINT` | vazio | Caminho de um SQLite. Vazio guarda em memória |
 

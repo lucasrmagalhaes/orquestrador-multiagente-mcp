@@ -2,12 +2,15 @@ services:
   orquestrador:
     build: .
     ports:
-      - "8080:8080"
+      # Só esta máquina alcança a porta. Tire o 127.0.0.1 para abrir à rede.
+      - "127.0.0.1:8080:8080"
     environment:
       LLM_PROVIDER: mock
       ORQUESTRADOR_MCP: stdio
       ORQUESTRADOR_RAIZ: /app
       PORT: "8080"
+      # Obrigatório: vazio, o serviço não inicia. Vem do ambiente ou do arquivo .env.
+      ORQUESTRADOR_TOKEN: ${ORQUESTRADOR_TOKEN:-}
     healthcheck:
       test:
         [
