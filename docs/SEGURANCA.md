@@ -207,9 +207,12 @@ Além da injeção, o serviço tem as defesas comuns de um endpoint (`servico.py
 | Corpo malformado | JSON inválido, JSON que não é objeto e tipo errado respondem 400 |
 | `thread_id` usado como caminho ou chave | Só aceita `[A-Za-z0-9_.:-]{1,128}` |
 | Abuso por volume | 60 requisições por minuto por IP, com 429 e `Retry-After` |
-| Acesso aberto | Escuta só em `127.0.0.1` por padrão. Com endereço de rede e sem `ORQUESTRADOR_TOKEN`, não inicia. O token é comparado em tempo constante |
+| Acesso aberto | Escuta só em `127.0.0.1` por padrão. Com endereço de rede e sem `ORQUESTRADOR_TOKEN`, ou com menos de 16 caracteres nela, não inicia. O token é comparado em tempo constante |
 | Site no navegador usando o serviço local sem token | `Host` ou `Origin` de fora da máquina responde 403 |
 | Conexão parada | Fecha depois de 30 segundos sem dados. No meio do corpo, responde 408 |
+| Cliente lento de propósito | O pedido inteiro tem 60 segundos para chegar |
+| Excesso de conexões | Acima de 64 abertas, responde 503 com `Retry-After` |
+| Fila presa por um provedor lento | Quem espera mais de 30 segundos recebe 503 com `Retry-After` |
 | Vazamento por mensagem de erro | Erro não previsto responde 500 com `erro interno`. O detalhe fica no log, e o corpo do erro do provedor também |
 | Releitura de resposta alheia | O checkpoint do pedido concluído é apagado |
 | Chave em URL | A chave do Google vai no cabeçalho `x-goog-api-key` |
@@ -224,7 +227,8 @@ Além da injeção, o serviço tem as defesas comuns de um endpoint (`servico.py
 - **Exfiltração por URL crua na resposta.** Imagem, link markdown e HTML ativo saem neutralizados. Uma URL solta no texto fica, e um cliente que autolinke a transforma em link clicável.
 - **Identidade.** O token é único, sem usuários nem escopos. Sem token, que só é aceito na própria máquina, quem souber o `thread_id` de um pedido interrompido pode retomá-lo.
 - **Limite de taxa atrás de proxy.** O limite é por IP de conexão e em memória. Atrás de um balanceador, todos os clientes compartilham o mesmo IP.
-- **Cliente lento de propósito.** O prazo vale para cada leitura. Quem manda um byte a cada 29 segundos segura uma thread, e não há teto de conexões. Exposto à internet, o serviço precisa de um proxy na frente.
+- **Conexões de um mesmo cliente.** O teto de 64 é do serviço inteiro, sem divisão por IP. Um cliente que ocupe todas as vagas deixa os outros, e o `/health`, em 503 por até 60 segundos a cada rodada. Exposto à internet, o serviço precisa de um proxy na frente.
+- **Duração de um pedido em andamento.** Um pedido que já começou não é interrompido. Com provedor real lento, ele segura a vez até terminar.
 - **HTTP puro.** O serviço não faz TLS. Sem um proxy com HTTPS, o token passa em claro pela rede.
 - **Cadeia de dependências.** As versões são travadas e o Dependabot está ligado. Não há verificação de hash nem varredura de vulnerabilidades no CI.
 

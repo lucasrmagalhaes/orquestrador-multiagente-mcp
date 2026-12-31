@@ -261,7 +261,7 @@ export ORQUESTRADOR_TOKEN="$(python3 -c 'import secrets; print(secrets.token_url
 ORQUESTRADOR_HOST=0.0.0.0 python -m orquestrador servir
 ```
 
-With a network address and no token, the service refuses to start and says what is missing. Traffic is plain HTTP: outside a trusted network, put an HTTPS proxy in front. The table of response codes, with real examples of each error, is in [docs/API.md](docs/API.md#serviço-http).
+With a network address and no token, or one shorter than 16 characters, the service refuses to start and says what is missing. Traffic is plain HTTP: outside a trusted network, put an HTTPS proxy in front. The table of response codes, with real examples of each error, is in [docs/API.md](docs/API.md#serviço-http).
 
 ### Docker
 
@@ -340,7 +340,7 @@ The summary. Each row has its context, the discarded alternatives and the conseq
 - **Local MCP.** The servers are local stdio processes: there is no MCP over HTTP and no authentication between client and server. Each agent's first read starts its server and later reads reuse the session. In three runs of `python scripts/latencia_mcp.py` on this machine, the first read took 820 to 909 ms and the median of the next 50 was between 1.1 and 1.4 ms.
 - **Authentication.** The HTTP service has a single token, with no users or scopes, optional only on the local machine. Without the token, any program on the machine can ask questions and resume an interrupted request if it knows the `thread_id`.
 - **Rate limiting.** Per IP and in memory: behind a proxy all clients share the same IP, and each instance counts separately.
-- **Concurrency.** The service runs one request at a time, because the checkpoint uses a single SQLite connection.
+- **Concurrency.** The service runs one request at a time, because the checkpoint uses a single SQLite connection. A request that waits more than 30 seconds in the queue gets a 503. So does any connection above 64 open ones.
 - **Persistence.** The container and the manifests keep the checkpoint in memory unless `ORQUESTRADOR_CHECKPOINT` is set. Restarting the instance loses interrupted requests.
 - **Input guardrail.** Verbs like "execute", "rode" (run), "feche" (close) and "crie" (create) are not on the write list and get through. Legitimate questions containing "enviar" (send) or "remover" (remove) are refused.
 - **Deploy.** CI builds and tests the Docker image with `docker compose`. The Cloud Run and ECS manifests have been reviewed but not applied to an account.
@@ -353,7 +353,7 @@ What the defense layers do not cover is detailed in [docs/SEGURANCA.md](docs/SEG
 make verificar
 ```
 
-Runs `ruff check`, `ruff format --check`, strict `mypy` and `pytest` with coverage. CI does the same on Python 3.11 and 3.12, runs the four evaluations and checks the floors and the versioned report with `python -m orquestrador relatorio`. A second job validates `docker-compose.yml`, builds the image, starts the compose and runs the HTTP smoke test. No job uses a secret. In the last local run: 192 tests, 97% line and branch coverage, with a required minimum of 90%.
+Runs `ruff check`, `ruff format --check`, strict `mypy` and `pytest` with coverage. CI does the same on Python 3.11 and 3.12, runs the four evaluations and checks the floors and the versioned report with `python -m orquestrador relatorio`. A second job validates `docker-compose.yml`, builds the image, starts the compose and runs the HTTP smoke test. No job uses a secret. The required minimum coverage, lines and branches, is 90%.
 
 The tests use no network and no key. The integration tests start the three MCP servers over stdio and check that each server advertises exactly its agent's read list. The embeddings path is tested with a fake embedder, and the real model does not run in CI. `tests/test_readme.py` runs the four evaluations and checks the numbers in this README, in `README.md` and in `docs/AVALIACAO.md`. `tests/test_relatorio.py` checks that the versioned report and the badges match the code. `tests/test_docs.py` checks the links and anchors between documents.
 

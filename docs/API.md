@@ -121,7 +121,9 @@ $ ORQUESTRADOR_HOST=0.0.0.0 python -m orquestrador servir
 O serviço não iniciou: o endereço '0.0.0.0' abre para a rede e falta a senha. Defina ORQUESTRADOR_TOKEN, ou use ORQUESTRADOR_HOST=127.0.0.1 para atender só esta máquina.
 ```
 
-Uma conexão parada por 30 segundos é fechada.
+O token precisa de pelo menos 16 caracteres quando o endereço é de rede, o que inclui o contêiner.
+
+Uma conexão parada por 30 segundos é fechada. O pedido inteiro tem 60 segundos para chegar, mesmo que o cliente nunca pare de enviar. O serviço mantém até 64 conexões abertas e roda um pedido por vez. A espera na fila é de até 30 segundos, e um pedido que já começou não é interrompido.
 
 ### `GET /health`
 
@@ -202,12 +204,14 @@ $ curl -s localhost:8080/perguntar -H 'content-type: application/json' \
 | 401 | Token exigido e ausente ou errado | `{"erro": "token ausente ou invalido"}` |
 | 403 | Serviço sem token e `Host` ou `Origin` de fora da máquina | `{"erro": "..."}` |
 | 404 | Caminho desconhecido, ou retomada de uma thread que não existe ou já terminou | `{"erro": "..."}` |
-| 408 | O corpo não chegou em 30 segundos | `{"erro": "o corpo nao chegou a tempo"}` |
+| 408 | O corpo parou de chegar por 30 segundos, ou o pedido passou de 60 segundos | `{"erro": "o corpo nao chegou a tempo"}` |
 | 409 | O pedido foi interrompido e pode ser retomado | `{"erro": "...", "thread_id": "...", "retomavel": true}` |
 | 413 | Corpo acima de 16 KiB ou pergunta acima de 2000 caracteres | `{"erro": "..."}` |
 | 429 | Mais de 60 requisições por minuto no mesmo IP. Vem com `Retry-After: 60` | `{"erro": "muitas requisicoes"}` |
 | 500 | Erro não previsto. O detalhe fica só no log do servidor | `{"erro": "erro interno", "thread_id": "..."}` |
 | 502 | O provedor de LLM respondeu com erro depois das tentativas. O corpo do erro fica só no log | `{"erro": "..."}` |
+| 503 | Mais de 30 segundos na fila. Vem com `Retry-After: 30`, e o pedido não chegou a rodar | `{"erro": "servico ocupado"}` |
+| 503 | Mais de 64 conexões abertas. Vem com `Retry-After: 5` | `{"erro": "muitas conexoes abertas"}` |
 | 503 | O provedor escolhido precisa de uma chave que não está no ambiente | `{"erro": "..."}` |
 
 Respostas de erro reais:
@@ -299,7 +303,7 @@ Todas são opcionais. O `.env.example` tem a lista com placeholders. O processo 
 | --- | --- | --- |
 | `PORT` | `8080` | Porta do serviço |
 | `ORQUESTRADOR_HOST` | `127.0.0.1` (`0.0.0.0` na imagem Docker) | Endereço IPv4 em que o serviço escuta. Fora da própria máquina, exige `ORQUESTRADOR_TOKEN` |
-| `ORQUESTRADOR_TOKEN` | vazio | Se definida, `/perguntar` exige esse token. Obrigatória com endereço de rede |
+| `ORQUESTRADOR_TOKEN` | vazio | Se definida, `/perguntar` exige esse token. Obrigatória com endereço de rede, com pelo menos 16 caracteres |
 | `ORQUESTRADOR_LIMITE_POR_MINUTO` | `60` | Requisições por IP a cada 60 segundos. Zero desliga |
 | `ORQUESTRADOR_CHECKPOINT` | vazio | Caminho de um SQLite. Vazio guarda em memória |
 

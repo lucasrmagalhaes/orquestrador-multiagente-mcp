@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hmac
+import io
 import ipaddress
 import json
 import os
 import re
+import socket
 import sqlite3
 import threading
 import time
@@ -21,7 +23,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from orquestrador.grafo import NadaParaRetomar, executar
+from orquestrador.grafo import NadaParaRetomar, Resultado, executar
 from orquestrador.llm import ChaveAusente, ProvedorErro, provedor_atual
 from orquestrador.nos import FalhaControlada
 from orquestrador.tracing import logger
@@ -31,6 +33,16 @@ LIMITE_PERGUNTA = 2000
 HOST_PADRAO = "127.0.0.1"
 # Segundos sem receber nada do cliente até a conexão ser fechada.
 ESPERA_CLIENTE = 30
+# Segundos para o pedido inteiro chegar, mesmo que o cliente nunca pare de enviar.
+PRAZO_RECEBER = 60
+# Conexões abertas ao mesmo tempo. Acima disso a resposta é 503.
+MAX_CONEXOES = 64
+# Recusas por excesso atendidas ao mesmo tempo. Acima disso a conexão só fecha.
+MAX_RECUSAS = 16
+# Segundos que um pedido espera pela vez no grafo antes do 503.
+ESPERA_FILA = 30
+# Mínimo de caracteres do token com endereço de rede.
+MIN_TOKEN_REDE = 16
 _THREAD_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _MAX_CLIENTES = 10_000
 
@@ -44,7 +56,11 @@ class PedidoInvalido(ValueError):
 
 
 class ServicoAberto(RuntimeError):
-    """O serviço ficaria aberto para a rede sem senha."""
+    """O serviço ficaria aberto para a rede sem senha, ou com uma curta demais."""
+
+
+class FilaCheia(RuntimeError):
+    """O pedido esperou demais pela vez no grafo e não chegou a rodar."""
 
 
 class LimitadorDeTaxa:
@@ -105,8 +121,13 @@ def _host_da_url(url: str) -> str | None:
 
 
 def conferir_exposicao(host: str, token: str) -> None:
-    if token or _e_local(host):
+    if _e_local(host) or len(token) >= MIN_TOKEN_REDE:
         return
+    if token:
+        raise ServicoAberto(
+            f"O serviço não iniciou: o endereço {host!r} abre para a rede e a senha de "
+            f"ORQUESTRADOR_TOKEN é curta. Use pelo menos {MIN_TOKEN_REDE} caracteres."
+        )
     raise ServicoAberto(
         f"O serviço não iniciou: o endereço {host!r} abre para a rede e falta a senha. "
         "Defina ORQUESTRADOR_TOKEN, ou use ORQUESTRADOR_HOST=127.0.0.1 para atender "
@@ -146,6 +167,29 @@ def validar_carga(carga: object) -> tuple[str, str, bool]:
     return pergunta, thread_id, retomar
 
 
+class _LeituraComPrazo(io.RawIOBase):
+    """Lê do socket com prazo por leitura e prazo total, contado da abertura da conexão."""
+
+    def __init__(self, conexao: socket.socket, por_leitura: float, total: float) -> None:
+        self._conexao = conexao
+        self._por_leitura = por_leitura
+        self._fim = time.monotonic() + total
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, destino: Any) -> int:
+        restante = self._fim - time.monotonic()
+        if restante <= 0:
+            raise TimeoutError("prazo total do pedido esgotado")
+        self._conexao.settimeout(min(self._por_leitura, restante))
+        try:
+            return self._conexao.recv_into(destino)
+        finally:
+            # A escrita da resposta usa o mesmo socket e tem o prazo normal.
+            self._conexao.settimeout(self._por_leitura)
+
+
 class Servidor(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -163,11 +207,82 @@ class Servidor(ThreadingHTTPServer):
         self.limitador = limitador or LimitadorDeTaxa(limite_por_minuto())
         # O grafo roda um pedido por vez: a conexão SQLite do checkpoint é uma só.
         self.trava = threading.Lock()
+        self._vagas = threading.BoundedSemaphore(MAX_CONEXOES)
+        self._recusas = threading.BoundedSemaphore(MAX_RECUSAS)
+
+    def executar_na_vez(self, pergunta: str, thread_id: str, retomar: bool) -> Resultado:
+        if not self.trava.acquire(timeout=ESPERA_FILA):
+            raise FilaCheia
+        try:
+            resultado = executar(
+                None if retomar else pergunta,
+                thread_id=thread_id,
+                checkpointer=self.checkpointer,
+                retomar=retomar,
+            )
+            # Pedido concluído não precisa de checkpoint. Sem isso a memória só cresce
+            # e quem soubesse o thread_id poderia reler a resposta.
+            self.checkpointer.delete_thread(thread_id)
+            return resultado
+        finally:
+            self.trava.release()
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if self._vagas.acquire(blocking=False):
+            try:
+                super().process_request(request, client_address)
+            except BaseException:
+                self._vagas.release()
+                raise
+        elif self._recusas.acquire(blocking=False):
+            try:
+                threading.Thread(target=self._recusar, args=(request,), daemon=True).start()
+            except BaseException:
+                self._recusas.release()
+                raise
+        else:
+            self.shutdown_request(request)
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._vagas.release()
+
+    def _recusar(self, conexao: socket.socket) -> None:
+        """Responde 503 e lê o que o cliente mandou, por no máximo 1 segundo.
+
+        Fechar com dados por ler derruba a conexão, e o cliente perderia a resposta.
+        """
+        corpo = b'{"erro": "muitas conexoes abertas"}'
+        try:
+            conexao.settimeout(1)
+            conexao.sendall(
+                b"HTTP/1.0 503 Service Unavailable\r\n"
+                b"Content-Type: application/json; charset=utf-8\r\n"
+                b"Content-Length: %d\r\nRetry-After: 5\r\n\r\n%s" % (len(corpo), corpo)
+            )
+            conexao.shutdown(socket.SHUT_WR)
+            leitura = _LeituraComPrazo(conexao, por_leitura=1, total=1)
+            while leitura.read(4096):
+                pass
+        except OSError:
+            pass
+        finally:
+            self.shutdown_request(conexao)
+            self._recusas.release()
 
 
 class Tratador(BaseHTTPRequestHandler):
     server: Servidor
     timeout = ESPERA_CLIENTE
+
+    def setup(self) -> None:
+        super().setup()
+        self.rfile.close()
+        self.rfile = io.BufferedReader(
+            _LeituraComPrazo(self.connection, self.timeout, PRAZO_RECEBER)
+        )
 
     def do_GET(self) -> None:
         if self.path.split("?", 1)[0] == "/health":
@@ -197,16 +312,10 @@ class Tratador(BaseHTTPRequestHandler):
             self._json(exc.status, {"erro": str(exc)})
             return
         try:
-            with self.server.trava:
-                resultado = executar(
-                    None if retomar else pergunta,
-                    thread_id=thread_id,
-                    checkpointer=self.server.checkpointer,
-                    retomar=retomar,
-                )
-                # Pedido concluído não precisa de checkpoint. Sem isso a memória só cresce
-                # e quem soubesse o thread_id poderia reler a resposta.
-                self.server.checkpointer.delete_thread(thread_id)
+            resultado = self.server.executar_na_vez(pergunta, thread_id, retomar)
+        except FilaCheia:
+            self._json(503, {"erro": "servico ocupado"}, {"Retry-After": "30"})
+            return
         except FalhaControlada as exc:
             self._json(409, {"erro": str(exc), "thread_id": thread_id, "retomavel": True})
             return

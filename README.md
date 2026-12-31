@@ -261,7 +261,7 @@ export ORQUESTRADOR_TOKEN="$(python3 -c 'import secrets; print(secrets.token_url
 ORQUESTRADOR_HOST=0.0.0.0 python -m orquestrador servir
 ```
 
-Com um endereço de rede e sem token, o serviço não inicia e diz o que falta. O tráfego é HTTP puro: fora de uma rede confiável, ponha um proxy com HTTPS na frente. A tabela de códigos de resposta, com exemplos reais de cada erro, está em [docs/API.md](docs/API.md#serviço-http).
+Com um endereço de rede e sem token, ou com um de menos de 16 caracteres, o serviço não inicia e diz o que falta. O tráfego é HTTP puro: fora de uma rede confiável, ponha um proxy com HTTPS na frente. A tabela de códigos de resposta, com exemplos reais de cada erro, está em [docs/API.md](docs/API.md#serviço-http).
 
 ### Docker
 
@@ -340,7 +340,7 @@ O resumo. Cada linha tem o contexto, as alternativas descartadas e as consequên
 - **MCP local.** Os servidores são processos locais por stdio: não há MCP por HTTP nem autenticação entre cliente e servidor. A primeira leitura de cada agente sobe o servidor e as seguintes reaproveitam a sessão. Em três execuções de `python scripts/latencia_mcp.py` nesta máquina, a primeira leitura levou de 820 a 909 ms e a mediana das 50 seguintes ficou entre 1,1 e 1,4 ms.
 - **Autenticação.** O serviço HTTP tem um token único, sem usuários nem escopos, opcional só na própria máquina. Sem o token, qualquer programa da máquina pode perguntar e retomar um pedido interrompido se souber o `thread_id`.
 - **Limite de requisições.** É por IP e em memória: atrás de um proxy todos os clientes compartilham o mesmo IP, e cada instância conta separado.
-- **Concorrência.** O serviço executa um pedido por vez, porque o checkpoint usa uma conexão SQLite só.
+- **Concorrência.** O serviço executa um pedido por vez, porque o checkpoint usa uma conexão SQLite só. Quem espera mais de 30 segundos na fila recebe 503. Acima de 64 conexões abertas, também.
 - **Persistência.** O contêiner e os manifests guardam o checkpoint em memória, a não ser que `ORQUESTRADOR_CHECKPOINT` seja definida. Reiniciar a instância perde os pedidos interrompidos.
 - **Guardrail de entrada.** Verbos como "execute", "rode", "feche" e "crie" não entram na lista de escrita e passam. Perguntas legítimas com "enviar" ou "remover" são recusadas.
 - **Deploy.** A imagem Docker é construída e testada pelo CI com `docker compose`. Os manifests de Cloud Run e ECS foram revisados, mas não foram aplicados em uma conta.
@@ -353,7 +353,7 @@ O que as camadas de defesa não cobrem está detalhado em [docs/SEGURANCA.md](do
 make verificar
 ```
 
-Roda `ruff check`, `ruff format --check`, `mypy` em modo estrito e `pytest` com cobertura. O CI faz o mesmo em Python 3.11 e 3.12, roda as quatro avaliações e confere os pisos e o relatório versionado com `python -m orquestrador relatorio`. Um segundo job valida o `docker-compose.yml`, constrói a imagem, sobe o compose e roda o smoke test HTTP. Nenhum job usa segredo. Na última execução local: 192 testes, 97% de cobertura de linhas e desvios, mínimo exigido de 90%.
+Roda `ruff check`, `ruff format --check`, `mypy` em modo estrito e `pytest` com cobertura. O CI faz o mesmo em Python 3.11 e 3.12, roda as quatro avaliações e confere os pisos e o relatório versionado com `python -m orquestrador relatorio`. Um segundo job valida o `docker-compose.yml`, constrói a imagem, sobe o compose e roda o smoke test HTTP. Nenhum job usa segredo. A cobertura mínima exigida, de linhas e desvios, é de 90%.
 
 Os testes não usam rede nem chave. Os de integração sobem os três servidores MCP por stdio e conferem que cada servidor anuncia exatamente a lista de leitura do seu agente. O caminho com embeddings é testado com um embutidor falso, e o modelo real não roda no CI. `tests/test_readme.py` roda as quatro avaliações e confere os números deste README, do `README.en.md` e de `docs/AVALIACAO.md`. `tests/test_relatorio.py` confere que o relatório versionado e os badges batem com o código. `tests/test_docs.py` confere os links e as âncoras entre os documentos.
 

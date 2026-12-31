@@ -5,6 +5,7 @@ import io
 import json
 import socket
 import threading
+import time
 import urllib.error
 
 import pytest
@@ -88,9 +89,22 @@ def test_servidor_criado_direto_tambem_recusa_host_vazio_sem_token(enderecos):
 
 def test_abrir_para_a_rede_com_token_funciona(enderecos, monkeypatch):
     monkeypatch.setenv("ORQUESTRADOR_HOST", "0.0.0.0")
-    monkeypatch.setenv("ORQUESTRADOR_TOKEN", "token-de-teste")
+    monkeypatch.setenv("ORQUESTRADOR_TOKEN", "a" * 16)
     assert main(["servir"]) == 0
     assert enderecos == [("0.0.0.0", 8080)]
+
+
+def test_senha_curta_nao_abre_para_a_rede(enderecos, monkeypatch, capsys):
+    monkeypatch.setenv("ORQUESTRADOR_HOST", "0.0.0.0")
+    monkeypatch.setenv("ORQUESTRADOR_TOKEN", "senha-de-teste1")
+    assert main(["servir"]) == 2
+    erro = capsys.readouterr().err
+    assert "16 caracteres" in erro
+    assert "senha-de-teste1" not in erro
+    assert enderecos == []
+    # Na própria máquina a senha é opcional, e uma curta não atrapalha.
+    monkeypatch.setenv("ORQUESTRADOR_HOST", "127.0.0.1")
+    assert main(["servir"]) == 0
 
 
 @pytest.mark.parametrize("codificacao", ["utf-8", "latin-1"])
@@ -171,3 +185,103 @@ def test_corpo_do_erro_do_provedor_fica_no_log(subir, monkeypatch, caplog):
     assert (status, carga["erro"]) == (502, "HTTP 401 do provedor")
     assert "org-interna" not in json.dumps(carga)
     assert "org-interna" in caplog.text
+
+
+def _gotejar(porta, inicio, byte):
+    """Cliente lento de verdade: um byte a cada 50 ms. Devolve a resposta e quanto durou."""
+    parar = threading.Event()
+    comeco = time.monotonic()
+    with socket.create_connection(("127.0.0.1", porta), timeout=5) as conexao:
+        conexao.sendall(inicio)
+
+        def enviar():
+            while not parar.wait(0.05):
+                try:
+                    conexao.sendall(byte)
+                except OSError:
+                    return
+
+        gotas = threading.Thread(target=enviar, daemon=True)
+        gotas.start()
+        try:
+            recebido = conexao.recv(4096)
+        except ConnectionResetError:
+            recebido = b""
+        finally:
+            parar.set()
+            gotas.join()
+    return recebido, time.monotonic() - comeco
+
+
+@pytest.mark.parametrize(
+    ("inicio", "byte", "esperado"),
+    [
+        (
+            b"POST /perguntar HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 9000\r\n\r\n",
+            b" ",
+            b"HTTP/1.0 408 ",
+        ),
+        (b"GET /health HTTP/1.1\r\nX-Lento: ", b"a", b""),
+    ],
+    ids=["corpo", "cabecalho"],
+)
+def test_cliente_que_goteja_esbarra_no_prazo_total(subir, monkeypatch, inicio, byte, esperado):
+    # Cada byte chega dentro do prazo por leitura, que sozinho nunca venceria.
+    monkeypatch.setattr(servico, "PRAZO_RECEBER", 0.5, raising=False)
+    recebido, duracao = _gotejar(subir(), inicio, byte)
+    assert recebido.startswith(esperado)
+    assert bool(recebido) == bool(esperado)
+    assert 0.4 < duracao < 3
+
+
+def test_conexoes_acima_do_teto_recebem_503_e_a_vaga_volta(subir, monkeypatch):
+    monkeypatch.setattr(servico, "MAX_CONEXOES", 2, raising=False)
+    porta = subir()
+    paradas = [socket.create_connection(("127.0.0.1", porta), timeout=5) for _ in range(2)]
+    try:
+        conexao = http.client.HTTPConnection("127.0.0.1", porta, timeout=5)
+        conexao.request("POST", "/perguntar", body=json.dumps(PEDIDO))
+        resposta = conexao.getresponse()
+        assert resposta.status == 503
+        assert int(resposta.headers["Retry-After"]) > 0
+        assert json.loads(resposta.read()) == {"erro": "muitas conexoes abertas"}
+        conexao.close()
+    finally:
+        for parada in paradas:
+            parada.close()
+    limite = time.monotonic() + 5
+    while (status := _perguntar(porta)[0]) == 503 and time.monotonic() < limite:
+        time.sleep(0.02)
+    assert status == 200
+
+
+def test_pedido_que_espera_demais_na_fila_recebe_503(subir, monkeypatch):
+    monkeypatch.setattr(servico, "ESPERA_FILA", 0.2, raising=False)
+    porta = subir()
+    executar = servico.executar
+    comecou, liberar = threading.Event(), threading.Event()
+
+    def provedor_lento(*args, **kwargs):
+        comecou.set()
+        liberar.wait(5)
+        return executar(*args, **kwargs)
+
+    monkeypatch.setattr(servico, "executar", provedor_lento)
+    primeiro = []
+    lento = threading.Thread(target=lambda: primeiro.append(_perguntar(porta)[0]))
+    lento.start()
+    try:
+        assert comecou.wait(5)
+        conexao = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
+        conexao.request("POST", "/perguntar", body=json.dumps(PEDIDO))
+        resposta = conexao.getresponse()
+        assert resposta.status == 503
+        assert int(resposta.headers["Retry-After"]) > 0
+        assert json.loads(resposta.read()) == {"erro": "servico ocupado"}
+        conexao.close()
+    finally:
+        liberar.set()
+        lento.join()
+    # Quem já estava sendo atendido termina, e a fila anda de novo.
+    assert primeiro == [200]
+    assert _perguntar(porta)[0] == 200
